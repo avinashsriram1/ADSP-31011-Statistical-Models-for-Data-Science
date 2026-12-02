@@ -118,7 +118,8 @@ def main() -> None:
               f"{sp['rows']} daily rows, {sp['first']} to {sp['last']}, downloaded {sp['downloaded_utc']}."]
     for sid, info in man["fred"].items():
         extra = f" Note: {info['note']}." if info.get("note") else ""
-        lines.append(f"* FRED `{sid}`: {info['rows']} non-missing daily rows, {info['first']} to "
+        lines.append(f"* FRED `{sid}` (via {info.get('method', 'fredgraph.csv')}): "
+                     f"{info['rows']} non-missing daily rows, {info['first']} to "
                      f"{info['last']}, downloaded {info['downloaded_utc']}.{extra}")
     if sp["return_type"] != "total return":
         lines += ["", "> **Note for report:** returns are PRICE returns (dividends excluded) because "
