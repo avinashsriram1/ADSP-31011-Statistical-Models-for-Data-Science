@@ -1,0 +1,63 @@
+# GitHub Actions workflow for the Final Project.
+# To enable: copy this file to .github/workflows/final-project-data.yml at the REPO ROOT.
+name: Final Project - build data and EDA
+
+on:
+  workflow_dispatch:
+    inputs:
+      refresh:
+        description: "Re-download raw data even if snapshots already exist"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - "Final Project/src/**"
+      - "Final Project/requirements.txt"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: final-project-data
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: "Final Project"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: "Final Project/requirements.txt"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: 01 - download raw data
+        run: python src/01_get_data.py ${{ inputs.refresh && '--refresh' || '' }}
+
+      - name: 02 - build monthly dataset and checks
+        run: python src/02_build_features.py
+
+      - name: 03 - EDA
+        run: python src/03_eda.py
+
+      - name: Commit outputs
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add data figures tables report
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "Final Project: rebuild data and EDA outputs"
+            git pull --rebase
+            git push
+          fi
