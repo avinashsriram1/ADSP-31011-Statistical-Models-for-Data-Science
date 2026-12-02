@@ -1,0 +1,5 @@
+check,built,from_raw_daily,expected_range,passed
+Sep 2008 ret_next = Oct 2008 return,-0.168,-0.168,"[-0.2, -0.14]",True
+Sep 2008 vix = VIX close 2008-09-30,39.39,39.39,"[38.0, 41.0]",True
+Feb 2020 ret_next = Mar 2020 return,-0.1235,-0.1235,"[-0.15, -0.1]",True
+Feb 2020 vix = VIX close 2020-02-28,40.11,40.11,"[35.0, 45.0]",True

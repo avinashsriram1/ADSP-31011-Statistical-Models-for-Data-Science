@@ -1,0 +1,6 @@
+quantity,value
+P(event),0.08863636363636364
+P(event | previous month was an event),0.23076923076923078
+P(event | previous month was not an event),0.07481296758104738
+n events following an event,9.0
+longest run of consecutive events,3.0
