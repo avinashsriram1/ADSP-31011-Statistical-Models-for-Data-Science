@@ -41,6 +41,8 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: 01 - download raw data
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python src/01_get_data.py ${{ inputs.refresh && '--refresh' || '' }}
 
       - name: 02 - build monthly dataset and checks
@@ -49,11 +51,13 @@ jobs:
       - name: 03 - EDA
         run: python src/03_eda.py
 
+      # Runs even if an earlier step failed, so partial downloads are kept.
       - name: Commit outputs
+        if: ${{ !cancelled() }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git add data figures tables report
+          git add -- data figures tables report || true
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
