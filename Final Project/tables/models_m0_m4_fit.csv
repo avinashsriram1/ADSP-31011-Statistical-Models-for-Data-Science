@@ -1,0 +1,6 @@
+model,description,predictors,k,loglik,AIC,BIC,AUC_in_sample,LR_vs_M0,p_vs_M0,n_sig_05
+M0,Baseline (intercept only),none,0,-131.816,265.632,269.721,0.5,,,0
+M1,VIX only,log_vix,1,-121.155,246.309,254.487,0.723115,21.3233,3.87991e-06,1
+M2,Macro and credit,"slope, credit, dff_chg",3,-119.555,247.11,263.466,0.745503,24.5226,1.94287e-05,3
+M3,Market behavior,"log_vix, dvix, mom12, dd",4,-119.464,248.929,269.374,0.733384,24.7034,5.77115e-05,0
+M4,All seven predictors,"log_vix, dvix, slope, credit, dff_chg, mom12, dd",7,-116.574,249.147,281.86,0.759918,30.485,7.73486e-05,0

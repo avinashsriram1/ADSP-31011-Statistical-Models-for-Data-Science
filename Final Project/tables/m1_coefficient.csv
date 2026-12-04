@@ -1,0 +1,2 @@
+model,OR_doubling,lo,hi,p,OR_sd
+M1 log(VIX) only,4.59932,2.38372,8.87425,5.35447e-06,2.08069

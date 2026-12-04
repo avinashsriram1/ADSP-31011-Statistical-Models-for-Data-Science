@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
@@ -18,8 +19,8 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import (Image, KeepTogether, PageBreak, Paragraph,
-                                SimpleDocTemplate, Spacer, Table, TableStyle)
+from reportlab.platypus import (Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer,
+                                Table, TableStyle)
 
 from utils import FIGURES, RAW, REPORT, TABLES
 
@@ -33,17 +34,17 @@ OUT = REPORT / "progress_report_dec4.pdf"
 
 # ---------------------------------------------------------------- fonts and styles
 _FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")
-try:  # DejaVu covers symbols such as <=, -, chi-squared; fall back to Helvetica if absent
+try:  # DejaVu covers symbols such as <=, minus, chi-squared; fall back to Helvetica if absent
     pdfmetrics.registerFont(TTFont("Body", _FONT_DIR / "DejaVuSans.ttf"))
     pdfmetrics.registerFont(TTFont("Body-Bold", _FONT_DIR / "DejaVuSans-Bold.ttf"))
     pdfmetrics.registerFont(TTFont("Body-Italic", _FONT_DIR / "DejaVuSans-Oblique.ttf"))
     pdfmetrics.registerFontFamily("Body", normal="Body", bold="Body-Bold", italic="Body-Italic",
                                   boldItalic="Body-Bold")
     BODY, BOLD = "Body", "Body-Bold"
-    LE, GE, MINUS, CHI = "\u2264", "\u2265", "\u2212", "\u03c7<super>2</super>"
+    LE, GE, MINUS, CHI, TIMES, SQRT = "\u2264", "\u2265", "\u2212", "\u03c7<super>2</super>", "\u00d7", "\u221a"
 except Exception:  # noqa: BLE001
     BODY, BOLD = "Helvetica", "Helvetica-Bold"
-    LE, GE, MINUS, CHI = "<=", ">=", "-", "chi<super>2</super>"
+    LE, GE, MINUS, CHI, TIMES, SQRT = "<=", ">=", "-", "chi<super>2</super>", "x", "sqrt "
 
 ss = getSampleStyleSheet()
 INK, MUTED, RULE, ACCENT = colors.HexColor("#1f2933"), colors.HexColor("#52606d"), \
@@ -59,14 +60,18 @@ S = {
                          spaceBefore=8, spaceAfter=3, keepWithNext=1),
     "body": ParagraphStyle("b", fontName=BODY, fontSize=9.6, leading=13.4, textColor=INK,
                            spaceAfter=6),
-    "body_keep": ParagraphStyle("bk", fontName=BODY, fontSize=9.6, leading=13.4, textColor=INK,
-                                spaceAfter=6, keepWithNext=1),
     "bullet": ParagraphStyle("bl", fontName=BODY, fontSize=9.6, leading=13.4, textColor=INK,
                              leftIndent=14, bulletIndent=4, spaceAfter=3),
     "caption": ParagraphStyle("c", fontName=BODY, fontSize=8.4, leading=11, textColor=MUTED,
                               spaceBefore=2, spaceAfter=10),
     "cell": ParagraphStyle("cell", fontName=BODY, fontSize=8.2, leading=10.2, textColor=INK),
     "cellb": ParagraphStyle("cellb", fontName=BOLD, fontSize=8.2, leading=10.2, textColor=INK),
+    "callout": ParagraphStyle("co", fontName=BOLD, fontSize=15, leading=19, textColor=ACCENT,
+                              alignment=TA_CENTER, spaceAfter=3),
+    "callout_sub": ParagraphStyle("cos", fontName=BODY, fontSize=10.5, leading=14, textColor=INK,
+                                  alignment=TA_CENTER),
+    "formula": ParagraphStyle("f", fontName=BODY, fontSize=10.5, leading=15, textColor=INK,
+                              alignment=TA_CENTER, spaceBefore=2, spaceAfter=8),
 }
 TEXT_W = letter[0] - 2 * 0.85 * inch
 
@@ -75,13 +80,22 @@ def P(text, style="body"):
     return Paragraph(text, S[style])
 
 
-def bullets(items):
-    return [Paragraph(t, S["bullet"], bulletText="\u2022") for t in items]
+def bullets(items, style="bullet"):
+    return [Paragraph(t, S[style], bulletText="\u2022") for t in items]
 
 
-def table(rows, widths=None, header=True, align_right_from=1):
-    data = [[Paragraph(str(c), S["cellb" if (header and i == 0) else "cell"]) for c in r]
-            for i, r in enumerate(rows)]
+def code(t):
+    return f"<font face='Courier'>{t}</font>"
+
+
+def table(rows, widths=None, header=True, bold_cells=()):
+    data = []
+    for i, r in enumerate(rows):
+        line = []
+        for j, c in enumerate(r):
+            st = "cellb" if (header and i == 0) or (i, j) in bold_cells else "cell"
+            line.append(Paragraph(str(c), S[st]))
+        data.append(line)
     t = Table(data, colWidths=widths, repeatRows=1 if header else 0, hAlign="LEFT")
     style = [
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -108,6 +122,15 @@ def ktable(*args, caption=None, lead=None, **kw):
     return KeepTogether(parts)
 
 
+def box(flowables, bg="#f8fafc", border=RULE, pad=8):
+    t = Table([[flowables]], colWidths=[TEXT_W])
+    t.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.8, border),
+                           ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor(bg)),
+                           ("TOPPADDING", (0, 0), (-1, -1), pad), ("BOTTOMPADDING", (0, 0), (-1, -1), pad),
+                           ("LEFTPADDING", (0, 0), (-1, -1), pad + 2), ("RIGHTPADDING", (0, 0), (-1, -1), pad + 2)]))
+    return t
+
+
 def figure(name, caption, width=TEXT_W):
     img = Image(str(FIGURES / name))
     img.drawHeight = width * img.imageHeight / img.imageWidth
@@ -117,10 +140,6 @@ def figure(name, caption, width=TEXT_W):
 
 def pct(x, d=1):
     return f"{100 * x:.{d}f}%"
-
-
-def f2(x):
-    return f"{x:.2f}"
 
 
 def ci(lo, hi):
@@ -136,7 +155,8 @@ def footer(canvas, doc):
     canvas.saveState()
     canvas.setFont(BODY, 7.5)
     canvas.setFillColor(MUTED)
-    canvas.drawString(0.85 * inch, 0.5 * inch, "Predicting Large Monthly S&P 500 Declines: progress report")
+    canvas.drawString(0.85 * inch, 0.5 * inch,
+                      f"Predicting Large Monthly S&P 500 Declines  |  {AUTHOR}")
     canvas.drawRightString(letter[0] - 0.85 * inch, 0.5 * inch, f"Page {doc.page}")
     canvas.restoreState()
 
@@ -149,77 +169,82 @@ def load():
     r["ev"] = rd("event_counts.csv", index_col="response")
     r["spot"] = rd("alignment_spot_checks.csv")
     r["ext"] = rd("extremes_ret_next.csv")
-    r["clus"] = rd("event_clustering.csv", index_col="quantity")["value"]
     r["uni"] = rd("univariate_logistic.csv", index_col=["response", "predictor"])
     r["corr"] = rd("correlation_matrix.csv", index_col=0)
     r["vif_eda"] = rd("vif.csv", index_col=0)
     r["blk"] = rd("event_rate_by_block.csv", index_col="block")
     r["summ"] = rd("predictor_summary.csv", index_col=0)
     r["m4"] = rd("m4_coefficients.csv", index_col="predictor")
-    r["fs"] = rd("m4_fit_stats.csv", index_col="model")
     r["pp"] = rd("m4_pred_probs.csv", index_col="vix")
     r["m1"] = rd("m1_coefficient.csv", index_col="model").iloc[0]
     r["m4vif"] = rd("m4_vif.csv", index_col=0)["VIF"]
     r["br"] = rd("m4_binned_residuals.csv")
+    r["mfit"] = rd("models_m0_m4_fit.csv", index_col="model")
+    r["mor"] = rd("models_m0_m4_ors.csv")
     r["df"] = pd.read_csv(Path(TABLES).parent / "data" / "processed" / "monthly.csv",
                           index_col="month_end", parse_dates=["month_end"])
+    # event clustering as counts
+    y = r["df"]["y5"].astype(int)
+    b = pd.DataFrame({"prev": y.shift(1), "cur": y}).dropna()
+    r["clus_n"] = dict(after_event=int(((b.prev == 1) & (b.cur == 1)).sum()),
+                       n_prev_event=int((b.prev == 1).sum()),
+                       after_none=int(((b.prev == 0) & (b.cur == 1)).sum()),
+                       n_prev_none=int((b.prev == 0).sum()))
     return r
+
+
+def OR(mor, model, var):
+    row = mor[(mor.model == model) & (mor.predictor == var)].iloc[0]
+    return row
 
 
 # ---------------------------------------------------------------- sections
 def title_block(r):
-    df = r["df"]
-    out = [
+    df, ev, mfit = r["df"], r["ev"].loc["y5"], r["mfit"]
+    links = box([Paragraph(
+        f"<b>Code and data:</b> <link href='{FOLDER_URL}' color='#1a56db'>{FOLDER_URL}</link><br/>"
+        f"Repository: <link href='{REPO_URL}' color='#1a56db'>{REPO_URL}</link><br/>"
+        f"Every number, table, and figure in this report comes from the scripts in "
+        f"{code('Final Project/src/')}.", S["cell"])], pad=6)
+    return [
         P("Predicting Large Monthly S&amp;P 500 Declines", "title"),
         P("Proposal and Progress Report", "subtitle"),
         P(COURSE, "subtitle"),
         P(f"{AUTHOR} &nbsp;|&nbsp; {DATE}", "subtitle"),
-        Spacer(1, 8),
+        Spacer(1, 8), links, Spacer(1, 6),
+        P(f"<b>Summary.</b> I'm asking whether a handful of widely watched market-stress indicators, "
+          f"measured at the end of a month, can tell us when the S&amp;P 500 is more likely to drop 5% "
+          f"or more the following month. My dataset covers {len(df)} months "
+          f"({df.index.min():%b %Y} to {df.index.max():%b %Y}), and {int(ev['events'])} of them were "
+          f"followed by a drop that size. Three things stand out so far. Big drops cluster in stressful "
+          f"periods. VIX and credit spreads are usually elevated beforehand. And VIX is at least as good "
+          f"at flagging big <i>up</i> months, so part of what it measures is volatility rather than "
+          f"downside risk. In my first round of models, VIX on its own and a small macro model fit about "
+          f"as well as a model with all seven indicators, which tells me the indicators overlap a lot "
+          f"and that simpler models are the way to go."),
     ]
-    box = Table([[Paragraph(
-        f"<b>Code and data:</b> <link href='{FOLDER_URL}' color='#1a56db'>{FOLDER_URL}</link><br/>"
-        f"Repository: <link href='{REPO_URL}' color='#1a56db'>{REPO_URL}</link><br/>"
-        "Every number, table, and figure in this report is generated by the scripts in "
-        "<font face='Courier'>Final Project/src/</font> (run in numbered order).", S["cell"])]],
-        colWidths=[TEXT_W])
-    box.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, RULE),
-                             ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-                             ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                             ("LEFTPADDING", (0, 0), (-1, -1), 8)]))
-    out += [box, Spacer(1, 6)]
-    ev = r["ev"].loc["y5"]
-    out.append(P(
-        f"<b>Summary.</b> We ask whether widely watched market-stress indicators, observed at the end "
-        f"of a month, signal elevated risk that the S&amp;P 500 falls 5% or more the following month. "
-        f"Our dataset covers {len(df)} months ({df.index.min():%b %Y} to {df.index.max():%b %Y}) "
-        f"built from free public sources, with {int(ev['events'])} qualifying declines "
-        f"({pct(ev['rate'])} of months). The EDA shows that declines cluster in stress periods, that "
-        f"VIX and credit spreads are elevated before them, and that VIX flags large moves in "
-        f"<i>both</i> directions. A preliminary seven-predictor logistic model is jointly significant "
-        f"but no single indicator stands out once the others are held fixed, which points toward "
-        f"parsimonious and penalized models in the next stage."))
-    return out
 
 
 def sec_questions():
     return [
         P("1. Research questions and motivation", "h1"),
-        P("Large monthly market declines are rare but costly for investors, pension funds, and risk "
-          "managers. Several stress indicators are watched closely in practice: implied volatility "
-          "(VIX), corporate credit spreads, the Treasury yield curve, Federal Reserve rate changes, and "
-          "recent market momentum and drawdowns. We test whether these indicators carry measurable "
-          "information about next-month downside risk, and how much."),
+        P("Large monthly drops in the stock market don't happen often, but when they do, they matter a "
+          "lot to anyone managing money or risk. Practitioners watch a few indicators closely for signs "
+          "of trouble: implied volatility (VIX), corporate credit spreads, the Treasury yield curve, "
+          "changes in the Fed's policy rate, and how the market itself has been trending. I want to find "
+          "out whether these indicators actually carry information about next month's downside risk, "
+          "and if so, how much. I'm focusing on three questions:"),
         *bullets([
-            "<b>RQ1 (association).</b> Which end-of-month stress indicators are associated with the "
-            f"probability of a {LE} {MINUS}5% S&amp;P 500 total return in the following month, and how "
-            "large are those associations, holding the others fixed?",
-            "<b>RQ2 (prediction).</b> Do models built on these indicators improve out-of-sample "
-            "probability forecasts over the historical base rate in 2005 to 2026, a period that "
-            "includes 2008, 2020, and 2022?",
-            "<b>RQ3 (robustness).</b> Do the conclusions hold at stricter thresholds "
-            f"({MINUS}7%, {MINUS}10%), without the 2008 to 2009 or 2020 crises, and across subperiods? "
-            "And do the same indicators also predict large <i>up</i> months, which would mean they "
-            "capture volatility rather than direction?",
+            f"<b>RQ1 (association).</b> Which end-of-month indicators are linked to the chance of a "
+            f"{LE} {MINUS}5% S&amp;P 500 return the following month, and how strong are those links when "
+            f"I hold the other indicators fixed?",
+            "<b>RQ2 (prediction).</b> Can a model built on these indicators forecast those drops better "
+            "than simply using the historical frequency, on data it hasn't seen (2005 to 2026, which "
+            "includes 2008, 2020, and 2022)?",
+            f"<b>RQ3 (robustness).</b> Do the answers hold up at stricter thresholds ({MINUS}7% and "
+            f"{MINUS}10%), without the 2008 and 2020 crises, and across different time periods? And do the "
+            f"same indicators also predict big <i>up</i> months? If they do, they're really picking up "
+            f"volatility rather than direction.",
         ]),
     ]
 
@@ -227,32 +252,61 @@ def sec_questions():
 def sec_data(r):
     man, df, ev = r["man"], r["df"], r["ev"]
     sp, fr = man["sp500"], man["fred"]
-    src = [["Series", "Source (provider)", "Coverage downloaded", "Used for"],
-           ["S&amp;P 500 Total Return index", f"Yahoo Finance <font face='Courier'>{sp['ticker']}</font> "
-            "(S&amp;P Dow Jones Indices)", f"{sp['first']} to {sp['last']}",
-            "Returns, response, momentum, drawdown, realized vol"],
-           ["VIX close", "FRED VIXCLS (Cboe)", f"{fr['VIXCLS']['first']} to {fr['VIXCLS']['last']}",
-            "vix, dvix"],
-           ["10y minus 2y Treasury", "FRED T10Y2Y (U.S. Treasury)",
-            f"{fr['T10Y2Y']['first']} to {fr['T10Y2Y']['last']}", "slope"],
-           ["Baa minus 10y Treasury", "FRED BAA10Y (Moody's)",
-            f"{fr['BAA10Y']['first']} to {fr['BAA10Y']['last']}", "credit"],
-           ["Effective fed funds (daily)", "FRED DFF (NY Fed)",
-            f"{fr['DFF']['first']} to {fr['DFF']['last']}", "dff_chg"]]
-    dd_rows = [["Variable", "Definition (month t = row month)", "Units", "Timing"],
-               ["ret_next", "P(t+1)/P(t) " + MINUS + " 1, month-end closes", "decimal return", "t+1"],
-               ["y5, y7, y10", f"1 if ret_next {LE} {MINUS}0.05 / {MINUS}0.07 / {MINUS}0.10", "binary", "t+1"],
-               ["y_up5", f"1 if ret_next {GE} +0.05 (volatility check)", "binary", "t+1"],
-               ["vix, log_vix", "VIX close on last trading day of t; natural log", "index points", "t"],
-               ["dvix", "vix(t) " + MINUS + " vix(t" + MINUS + "1)", "index points", "t"],
-               ["slope", "10-year minus 2-year Treasury yield, month-end", "percentage points", "t"],
-               ["credit", "Moody's Baa yield minus 10-year Treasury, month-end", "percentage points", "t"],
-               ["dff_chg", "Fed funds rate change, month-end to month-end", "percentage points", "t"],
-               ["mom12", "P(t)/P(t" + MINUS + "12) " + MINUS + " 1", "decimal return", "t"],
-               ["rv, log_rv", "SD of daily log returns in month t \u00d7 \u221a252; natural log",
+    src = [["Series", "Original publisher", "Where I got it", "Coverage downloaded"],
+           ["S&amp;P 500 Total Return index", "S&amp;P Dow Jones Indices",
+            f"Yahoo Finance ({code(sp['ticker'])})", f"{sp['first']} to {sp['last']}"],
+           ["VIX (implied volatility)", "Cboe", f"FRED ({code('VIXCLS')})",
+            f"{fr['VIXCLS']['first']} to {fr['VIXCLS']['last']}"],
+           ["10-year minus 2-year Treasury yield", "U.S. Treasury", f"FRED ({code('T10Y2Y')})",
+            f"{fr['T10Y2Y']['first']} to {fr['T10Y2Y']['last']}"],
+           ["Baa corporate minus 10-year Treasury yield", "Moody's", f"FRED ({code('BAA10Y')})",
+            f"{fr['BAA10Y']['first']} to {fr['BAA10Y']['last']}"],
+           ["Effective federal funds rate (daily)", "Federal Reserve Bank of New York",
+            f"FRED ({code('DFF')})", f"{fr['DFF']['first']} to {fr['DFF']['last']}"]]
+    notation = box([
+        Paragraph("<b>How to read the definitions below</b>", S["cellb"]), Spacer(1, 3),
+        *[Paragraph(t, S["cell"], bulletText="\u2022") for t in [
+            "<b>t</b> is one calendar month, which is one row of the dataset. <b>t+1</b> is the month "
+            f"after it, <b>t{MINUS}1</b> the month before, and <b>t{MINUS}12</b> the same month a year "
+            "earlier.",
+            "<b>P(t)</b> is the closing level of the S&amp;P 500 Total Return index on the last trading "
+            "day of month t. So P(t+1) is the close on the last trading day of the next month.",
+            "<b>Month-end</b> means the last trading day of the month (for example, September 30, 2008).",
+            "<b>252</b> is the approximate number of trading days in a year. I use it to annualize "
+            "volatility and to define a one-year lookback.",
+            "<b>Known at t</b> means the value is available by the close on the last trading day of "
+            "month t. <b>Known at t+1</b> means it's only known once the next month is over, which is "
+            "what makes it an outcome rather than a predictor.",
+        ]]], pad=6)
+    dd_rows = [["Variable", "What it measures", "How it's calculated", "Units", "Known at"],
+               ["ret_next", "The S&amp;P 500's return over the next month (the outcome)",
+                f"P(t+1) / P(t) {MINUS} 1", f"decimal ({MINUS}0.05 = {MINUS}5%)", "t+1"],
+               ["y5", "Did the index fall 5% or more next month? (main response)",
+                f"1 if ret_next {LE} {MINUS}0.05, otherwise 0", "0 or 1", "t+1"],
+               ["y7, y10", "Same question for 7% and 10% drops",
+                f"1 if ret_next {LE} {MINUS}0.07 (or {MINUS}0.10)", "0 or 1", "t+1"],
+               ["y_up5", "Did the index rise 5% or more next month? (comparison)",
+                f"1 if ret_next {GE} +0.05", "0 or 1", "t+1"],
+               ["vix", "The market's expected volatility over the next 30 days",
+                "VIX close on the last trading day of month t", "index points", "t"],
+               ["log_vix", "VIX on a log scale (see Section 3.2)", "ln(vix)", "log points", "t"],
+               ["dvix", "How much VIX moved during the month",
+                f"vix(t) {MINUS} vix(t{MINUS}1)", "index points", "t"],
+               ["slope", "Shape of the Treasury yield curve",
+                "10-year minus 2-year Treasury yield at month-end", "percentage points", "t"],
+               ["credit", "Extra yield investors demand to hold corporate debt",
+                "Moody's Baa corporate yield minus 10-year Treasury yield at month-end",
+                "percentage points", "t"],
+               ["dff_chg", "Change in the Fed's policy rate over the month",
+                f"fed funds rate at month-end t minus at month-end t{MINUS}1", "percentage points", "t"],
+               ["mom12", "The market's return over the past year",
+                f"P(t) / P(t{MINUS}12) {MINUS} 1", "decimal", "t"],
+               ["rv, log_rv", "How volatile the market actually was during the month",
+                f"standard deviation of daily log returns in month t {TIMES} {SQRT}252; ln(rv)",
                 "annualized decimal", "t"],
-               ["dd", "P(t) / max daily close over prior 252 trading days " + MINUS + " 1",
-                "decimal, " + LE + " 0", "t"]]
+               ["dd", "How far the market is below its high of the past year",
+                f"P(t) / (highest daily close over the past 252 trading days) {MINUS} 1",
+                f"decimal, {LE} 0", "t"]]
     spot = r["spot"]
     spot_rows = [["Spot check", "Built value", "Recomputed from raw daily data", "Pass"]] + [
         [row.check, f"{row.built:g}", f"{row.from_raw_daily:g}", "yes" if row.passed else "NO"]
@@ -266,63 +320,83 @@ def sec_data(r):
     evrows.append([f"{GE} +5% (up months)", int(e["events"]), pct(e["rate"]), "n/a"])
     ext = r["ext"].head(5)
     worst = "; ".join(f"{next_month(row.month_end)} ({pct(row.ret_next)})" for row in ext.itertuples())
-    sep01 = "Sep 2001"
     return [
         P("2. Data", "h1"),
-        P("2.1 Sources and final dataset", "h2"),
-        P("All series are free and public. Daily data are downloaded by "
-          "<font face='Courier'>01_get_data.py</font>, saved untouched with the download date in the "
-          "file name, and documented in <font face='Courier'>data/raw/manifest.json</font>."),
-        ktable(src, widths=[1.45 * inch, 1.85 * inch, 1.45 * inch, TEXT_W - 4.75 * inch]),
+        P("2.1 Where the data comes from", "h2"),
+        P("Everything I use is free and public, and it comes from two places:"),
+        *bullets([
+            "<b>Yahoo Finance</b> for the S&amp;P 500. I use the <i>Total Return</i> version of the "
+            f"index ({code('^SP500TR')}), which S&amp;P Dow Jones Indices calculates by reinvesting "
+            "dividends. That makes it a better measure of what an investor actually earned than the "
+            f"usual price index ({code('^GSPC')}).",
+            "<b>FRED</b> (Federal Reserve Economic Data), a free database run by the Federal Reserve "
+            "Bank of St. Louis. FRED republishes each series from its original source, so I can get "
+            "VIX, Treasury yields, corporate bond spreads, and the fed funds rate from one place.",
+        ]),
+        ktable(src, widths=[1.95 * inch, 1.55 * inch, 1.45 * inch, TEXT_W - 4.95 * inch]),
         Spacer(1, 6),
-        P("<b>Changes from the initial proposal.</b> (1) We use the S&amp;P 500 <i>Total Return</i> "
-          "index (<font face='Courier'>^SP500TR</font>) rather than the price index "
-          "(<font face='Courier'>^GSPC</font>), because the proposal defines the response as a total "
-          "return; dividends add only a fraction of a percent per month, so this rarely changes whether "
-          f"a month crosses {MINUS}5%. (2) We use the daily effective fed funds rate (DFF) sampled at "
-          "month-end instead of the monthly-average FEDFUNDS, so the rate is measured at exactly the "
-          "same moment as every other predictor. (3) FRED data are retrieved through the official FRED "
-          "API, which made the download reproducible on GitHub's servers."),
-        P("<b>Unit of analysis and timing.</b> Each row is a calendar month <i>t</i>. Every predictor "
-          "uses only information available at the last trading day of month <i>t</i>; the response "
-          "describes month <i>t</i>+1, so there is no look-ahead. The sample starts in Feb 1990 (the "
-          "first month with a VIX change) and ends in "
-          f"{df.index.max():%b %Y}, the last month whose next-month outcome is known: "
-          f"<b>{len(df)} months</b>. The population is the U.S. large-cap equity market over this "
-          "period; results may not transfer to earlier regimes (for example the 1987 crash, which "
-          "predates VIX) or to other markets."),
-        P("2.2 Data dictionary", "h2"),
-        ktable(dd_rows, widths=[0.95 * inch, 3.35 * inch, 1.3 * inch, TEXT_W - 5.6 * inch]),
-        P("The full dictionary with sources is in <font face='Courier'>tables/data_dictionary.md</font>.",
-          "caption"),
-        P("2.3 Data quality checks", "h2"),
-        P(f"The analysis sample has no missing values, no duplicate or skipped months, and no FRED "
-          f"value older than five days at month-end, so <b>no rows were dropped</b>. Missing values in "
-          f"the untrimmed build occur only at the edges (the first 12 months lack momentum; the final "
-          f"month lacks a next-month return). One month is unusual by construction: {sep01} has only 15 "
-          f"trading days because markets closed after September 11, so its realized volatility uses "
-          f"fewer observations. We hand-checked the timing alignment against known historical values:"),
+        P("2.2 How I pulled and processed the data", "h2"),
+        P("I built the pipeline as a set of numbered Python scripts and set up a GitHub Actions "
+          "workflow that runs them on GitHub's servers whenever I change the code. That way the data, "
+          "figures, and tables in the repo always match the code that produced them."),
+        *bullets([
+            f"<b>Download</b> ({code('01_get_data.py')}). Pulls the S&amp;P 500 from Yahoo Finance "
+            "with the yfinance Python library, and the four FRED series through FRED's free API. The "
+            "API only needs a free key, which I store as a GitHub secret so it never appears in the "
+            "code. I save every download untouched, with the date in the file name, along with a "
+            "manifest of where each file came from, because FRED data can be revised later.",
+            f"<b>Clean and build</b> ({code('02_build_features.py')}). Converts the daily data to one "
+            "row per month using each month's last trading day, calculates the predictors and the "
+            "outcome, drops any incomplete month, and runs the quality checks in Section 2.4.",
+            f"<b>Explore and model</b> ({code('03_eda.py')}, {code('04_models_fullsample.py')}). "
+            "Produce the figures and tables in Sections 3 and 5.",
+            "<b>Save</b>. The workflow commits the outputs back to the repository automatically.",
+        ]),
+        P("<b>Changes from my initial proposal.</b> I switched from the S&amp;P 500 price index to the "
+          "Total Return index, because my response is defined as a total return. Dividends only add a "
+          f"fraction of a percent per month, so this rarely changes whether a month crosses {MINUS}5%. I "
+          "also switched from the monthly-average fed funds rate (FEDFUNDS) to the daily rate (DFF) "
+          "taken at month-end, so it's measured at the same moment as every other predictor."),
+        P("<b>Timing.</b> Each row is one month t. Every predictor only uses information available by "
+          "the last trading day of month t, and the outcome describes month t+1, so the model never "
+          "sees the future. The sample starts in Feb 1990 (the first month where I can compute a change "
+          f"in VIX) and ends in {df.index.max():%b %Y}, the last month whose following month is complete: "
+          f"<b>{len(df)} months</b> in total. Because VIX only starts in 1990, the data doesn't cover "
+          "the 1987 crash or anything earlier."),
+        P("2.3 Data dictionary", "h2"),
+        notation, Spacer(1, 6),
+        ktable(dd_rows, widths=[0.75 * inch, 1.85 * inch, 2.25 * inch, 1.15 * inch, TEXT_W - 6.0 * inch]),
+        P(f"The full dictionary, including sources, is in {code('tables/data_dictionary.md')}.", "caption"),
+        P("2.4 Data quality checks", "h2"),
+        P("The analysis sample has no missing values, no duplicate or skipped months, and no FRED value "
+          "older than five days at month-end, so <b>no rows were dropped</b>. The only missing values "
+          "in the untrimmed build are at the edges: the first 12 months can't have a 12-month return, "
+          "and the final month doesn't have a next-month return yet. One month is unusual: Sep 2001 has "
+          "only 15 trading days because markets closed after September 11, so its realized volatility "
+          "is based on fewer days. I also hand-checked the timing against known historical values:"),
         ktable(spot_rows, widths=[2.6 * inch, 0.9 * inch, 2.0 * inch, TEXT_W - 5.5 * inch]),
         Spacer(1, 6),
-        P(f"Extreme values are real crisis months, not errors, and are kept. The five worst monthly "
-          f"returns in the sample are {worst}. They are flagged as likely influential points for the "
-          f"diagnostics stage."),
-        P("2.4 Event counts and events per variable", "h2"),
-        ktable(evrows, widths=[1.5 * inch, 0.8 * inch, 0.8 * inch, TEXT_W - 3.1 * inch]),
+        P(f"I kept the extreme values, since they're real crisis months rather than errors. The five "
+          f"worst monthly returns in the sample are {worst}. I'll treat them as likely influential "
+          f"points in the diagnostics."),
+        ktable(evrows, widths=[1.5 * inch, 0.8 * inch, 0.8 * inch, TEXT_W - 3.1 * inch],
+               lead=P("2.5 Event counts and events per variable", "h2")),
         Spacer(1, 4),
         P(f"With {int(ev.loc['y5', 'events'])} events at {MINUS}5%, a seven-predictor model has about "
-          f"{ev.loc['y5', 'EPV_parsimonious_7']:.1f} events per variable, below the common guideline of "
-          f"10. This motivates parsimonious candidate models, lasso, and Firth bias reduction. With only "
-          f"{int(ev.loc['y10', 'events'])} events at {MINUS}10%, that threshold will be treated as "
-          f"descriptive or fit with Firth regression only."),
+          f"{ev.loc['y5', 'EPV_parsimonious_7']:.1f} events per predictor, below the usual rule of thumb "
+          f"of 10. That's a sign the full model could overfit, which is why I'm planning smaller models "
+          f"plus lasso and Firth regression. With only {int(ev.loc['y10', 'events'])} events at "
+          f"{MINUS}10%, I'll treat that threshold as descriptive."),
     ]
 
 
 def sec_eda(r):
-    uni, clus, corr, blk, summ, df = r["uni"], r["clus"], r["corr"], r["blk"], r["summ"], r["df"]
+    uni, corr, blk, summ, df, cn = r["uni"], r["corr"], r["blk"], r["summ"], r["df"], r["clus_n"]
+    ev = r["ev"].loc["y5"]
     med = df.groupby("y5")[["vix", "credit", "dd"]].median()
     top_blk = blk["rate_y5"].idxmax()
     low_blk = blk["rate_y5"].idxmin()
+    ex_month = df.loc["2008-09", "ret_next"].iloc[0]
     u = lambda resp, v, c: uni.loc[(resp, v), c]  # noqa: E731
     urows = [["Predictor", f"Down months ({LE} {MINUS}5%): OR per SD (95% CI)", "AUC",
               f"Up months ({GE} +5%): OR per SD (95% CI)", "AUC"]]
@@ -337,188 +411,270 @@ def sec_eda(r):
                       f"{u('y_up5', v, 'AUC'):.2f}"])
     return [
         P("3. Exploratory data analysis", "h1"),
-        P("3.1 The response: declines are rare and clustered", "h2"),
+        P("3.1 How often do big drops happen?", "h2"),
+        P(f"Throughout this report, an <b>event month</b> is a month t that was followed by a drop of "
+          f"5% or more in month t+1 (y5 = 1). For example, September 2008 is an event month because the "
+          f"S&amp;P 500 fell {pct(-ex_month)} in October 2008. I label each event by month t because "
+          f"that's when the predictors are measured, and the question is what they were saying right "
+          f"before the drop."),
         figure("fig01_returns_timeline.png",
-               f"Figure 1. Next-month S&amp;P 500 total return for each month t (bars; red = {LE} "
-               f"{MINUS}5%) and VIX at the end of month t (line). Grey bands are NBER recessions."),
-        P(f"Declines of 5% or more occur in {pct(clus['P(event)'])} of months but are far from evenly "
-          f"spread: the event rate ranges from {pct(blk.loc[low_blk, 'rate_y5'])} in {low_blk} to "
-          f"{pct(blk.loc[top_blk, 'rate_y5'])} in {top_blk} (the dot-com bust), with further clusters "
-          f"in 2008, 2020, and 2022 (Figure 1). Declines also follow one another: the probability of an "
-          f"event is {pct(clus['P(event | previous month was an event)'])} right after an event month "
-          f"versus {pct(clus['P(event | previous month was not an event)'])} otherwise, about three "
-          f"times higher. This dependence means ordinary standard errors may be too small, so we report "
-          f"HAC (Newey-West) intervals alongside them."),
-        P("3.2 Predictors: skewed, informative, and correlated", "h2"),
-        P(f"VIX, realized volatility, and the credit spread are strongly right-skewed (skewness "
-          f"{summ.loc['vix', 'skew']:.1f}, {summ.loc['rv', 'skew']:.1f}, and "
-          f"{summ.loc['credit', 'skew']:.1f}). Log transforms reduce the skew of VIX to "
-          f"{summ.loc['log_vix', 'skew']:.1f} and of realized volatility to "
-          f"{summ.loc['log_rv', 'skew']:.1f}, and the empirical-logit plots "
-          f"(<font face='Courier'>figures/fig06</font>) show that the log versions relate to the "
-          f"log-odds of a decline more linearly than the raw versions, which flatten at high values."),
+               f"Figure 1. Next-month S&amp;P 500 total return for each month t (bars; red = event "
+               f"months) and VIX at the end of month t (line). Grey bands are NBER recessions."),
+        P(f"<b>{int(ev['events'])} of the {len(df)} months</b> in my dataset are event months, and they "
+          f"are far from evenly spread. Only {int(blk.loc[low_blk, 'events_y5'])} of the "
+          f"{int(blk.loc[low_blk, 'months'])} months in {low_blk} were event months, compared with "
+          f"{int(blk.loc[top_blk, 'events_y5'])} of the {int(blk.loc[top_blk, 'months'])} months in "
+          f"{top_blk} during the dot-com bust, with more clusters around 2008, 2020, and 2022 "
+          f"(Figure 1). They also tend to come in a row: {cn['after_event']} of the "
+          f"{cn['n_prev_event']} event months were immediately followed by another one "
+          f"({pct(cn['after_event'] / cn['n_prev_event'], 0)}), compared with {cn['after_none']} of the "
+          f"{cn['n_prev_none']} months after a non-event month "
+          f"({pct(cn['after_none'] / cn['n_prev_none'])}). That kind of dependence means ordinary "
+          f"standard errors could be too optimistic, so I also report HAC (Newey-West) standard errors, "
+          f"which account for it."),
+        P("3.2 The predictors", "h2"),
+        P(f"<b>Why I used log transforms.</b> VIX, realized volatility, and the credit spread are all "
+          f"strongly right-skewed (skewness {summ.loc['vix', 'skew']:.1f}, {summ.loc['rv', 'skew']:.1f}, "
+          f"and {summ.loc['credit', 'skew']:.1f}). Most months are calm, and a handful of crisis months, "
+          f"like VIX near 60 in late 2008, sit far out in the tail. That causes two problems for a "
+          f"logistic regression. First, those few extreme months end up pulling the fitted line toward "
+          f"them. Second, a raw VIX term assumes that going from 12 to 17 has the same effect on the odds "
+          f"as going from 50 to 55, which doesn't make sense. A 5-point jump is a big deal in a calm "
+          f"market and barely noticeable in a panic. Taking the log turns the effect into a proportional "
+          f"one, so a <i>doubling</i> of VIX has the same effect wherever it starts. The log cuts the "
+          f"skewness of VIX to {summ.loc['log_vix', 'skew']:.1f} and of realized volatility to "
+          f"{summ.loc['log_rv', 'skew']:.1f}. In the empirical-logit plots "
+          f"({code('figures/fig06')}), the raw versions flatten out at high values while the log "
+          f"versions look closer to a straight line, which is what a logistic regression assumes."),
         figure("fig05_boxplots_by_event.png",
                "Figure 2. Each predictor at the end of month t, split by whether month t+1 fell 5% or "
                "more (red) or not (grey).", width=TEXT_W * 0.92),
-        P(f"Before a decline month, the median VIX is {med.loc[1, 'vix']:.1f} versus "
-          f"{med.loc[0, 'vix']:.1f} otherwise, the median credit spread is {med.loc[1, 'credit']:.2f} "
-          f"versus {med.loc[0, 'credit']:.2f} percentage points, and the market sits a median "
+        P(f"Right before an event month, the median VIX is {med.loc[1, 'vix']:.1f}, compared with "
+          f"{med.loc[0, 'vix']:.1f} otherwise. The median credit spread is {med.loc[1, 'credit']:.2f} "
+          f"versus {med.loc[0, 'credit']:.2f} percentage points, and the market is typically "
           f"{pct(-med.loc[1, 'dd'], 0)} below its one-year high versus {pct(-med.loc[0, 'dd'], 0)} "
-          f"(Figure 2). The yield-curve slope shows almost no difference. Table 1 summarizes one-predictor "
-          f"logistic fits; these are for intuition only, not variable selection."),
+          f"(Figure 2). The yield-curve slope barely differs between the two groups. Table 1 shows "
+          f"one-predictor logistic regressions. I'm using these to build intuition, not to choose "
+          f"variables."),
         ktable(urows, widths=[1.25 * inch, 1.95 * inch, 0.45 * inch, 1.95 * inch, TEXT_W - 5.6 * inch],
-               caption="Table 1. One-predictor logistic regressions (OR = odds ratio per 1 SD increase). "
-                       "AUC is the rank AUC of the predictor alone (0.5 = no separation)."),
-        P(f"<b>The key finding is that VIX flags big moves in both directions.</b> log(VIX) is "
-          f"<i>more</i> strongly associated with large up months (OR {u('y_up5', 'log_vix', 'OR_per_SD'):.2f}, "
-          f"AUC {u('y_up5', 'log_vix', 'AUC'):.2f}) than with large down months "
-          f"(OR {u('y5', 'log_vix', 'OR_per_SD'):.2f}, AUC {u('y5', 'log_vix', 'AUC'):.2f}). The more "
-          f"direction-specific signals are the credit spread (AUC {u('y5', 'credit', 'AUC'):.2f} for "
-          f"declines versus {u('y_up5', 'credit', 'AUC'):.2f} for rallies), 12-month momentum, and fed "
-          f"funds changes: rate cuts tend to precede declines (OR {u('y5', 'dff_chg', 'OR_per_SD'):.2f}) "
-          f"but show no relationship with rallies. The yield-curve slope, a well-known recession signal "
-          f"with long lags, shows no association at a one-month horizon "
-          f"(OR {u('y5', 'slope', 'OR_per_SD'):.2f}, p = {u('y5', 'slope', 'p_value'):.2f})."),
+               caption="Table 1. One-predictor logistic regressions. OR is the odds ratio for a "
+                       "one-standard-deviation increase in the predictor; AUC measures how well the "
+                       "predictor alone separates the two groups (0.5 = no better than chance)."),
+        P(f"<b>The biggest surprise is that VIX flags big moves in both directions.</b> log(VIX) is "
+          f"actually <i>more</i> strongly linked to big up months (OR {u('y_up5', 'log_vix', 'OR_per_SD'):.2f}, "
+          f"AUC {u('y_up5', 'log_vix', 'AUC'):.2f}) than to big down months "
+          f"(OR {u('y5', 'log_vix', 'OR_per_SD'):.2f}, AUC {u('y5', 'log_vix', 'AUC'):.2f}). The "
+          f"signals that are more specific to drops are the credit spread (AUC "
+          f"{u('y5', 'credit', 'AUC'):.2f} for drops versus {u('y_up5', 'credit', 'AUC'):.2f} for rallies), "
+          f"12-month momentum, and Fed rate changes. Rate cuts tend to come before drops "
+          f"(OR {u('y5', 'dff_chg', 'OR_per_SD'):.2f}) but have no relationship with rallies. The "
+          f"yield-curve slope, a well-known recession signal that works over much longer horizons, shows "
+          f"nothing on its own at one month (OR {u('y5', 'slope', 'OR_per_SD'):.2f}, "
+          f"p = {u('y5', 'slope', 'p_value'):.2f})."),
         figure("fig07_correlation_heatmap.png",
-               "Figure 3. Pearson correlations among predictors (log scale for VIX and realized volatility).",
+               "Figure 3. Correlations among the predictors (VIX and realized volatility on the log scale).",
                width=TEXT_W * 0.55),
-        P(f"Several predictors overlap heavily (Figure 3): log(VIX) and log(realized volatility) "
-          f"correlate at {corr.loc['log_vix', 'log_rv']:.2f}, momentum and drawdown at "
+        P(f"Several predictors move together (Figure 3). log(VIX) and log(realized volatility) have a "
+          f"correlation of {corr.loc['log_vix', 'log_rv']:.2f}, momentum and drawdown "
           f"{corr.loc['mom12', 'dd']:.2f}, and drawdown is also correlated with log(VIX) "
-          f"({corr.loc['log_vix', 'dd']:.2f}) and credit ({corr.loc['credit', 'dd']:.2f}). With all "
-          f"eight predictors the largest VIF is {r['vif_eda'].iloc[:, 0].max():.1f}; dropping realized "
-          f"volatility leaves drawdown at {r['vif_eda'].loc['dd', 'VIF_without_rv']:.1f}."),
-        P("3.3 What the EDA implies for modeling", "h2"),
+          f"({corr.loc['log_vix', 'dd']:.2f}) and the credit spread ({corr.loc['credit', 'dd']:.2f}). "
+          f"Drawdown has the highest variance inflation factor (VIF) at "
+          f"{r['vif_eda'].loc['dd'].iloc[0]:.1f}, and it stays at "
+          f"{r['vif_eda'].loc['dd', 'VIF_without_rv']:.1f} even after I drop realized volatility, so "
+          f"removing one overlapping predictor doesn't fix the overlap on its own."),
+        P("3.3 What I need to keep in mind before modeling", "h2"),
+        P("Based on the EDA, these are the things I need to account for before I start fitting models:"),
         *bullets([
-            "<b>Transforms:</b> use log(VIX) and log(realized volatility); compare against raw VIX by AIC "
-            "as a sensitivity check.",
-            "<b>Collinearity:</b> keep log(VIX) and drop realized volatility in the parsimonious models. "
-            "Momentum and drawdown are the next most collinear pair; we will compare models that keep one "
-            "or the other, and let the lasso choose among all predictors.",
-            "<b>Nonlinearity:</b> the change in VIX has a U-shaped empirical logit (large rises and large "
-            "falls both precede declines), so we will test a spline or absolute-change term; M5 tests a "
-            "spline on log(VIX).",
-            "<b>Dependence:</b> event clustering supports HAC standard errors, residual autocorrelation "
-            "checks, and possibly a lagged-return term.",
-            "<b>Rare events:</b> about 5.6 events per variable supports parsimonious candidate sets, lasso, "
-            f"and Firth regression; the {MINUS}10% threshold is descriptive or Firth-only.",
-            "<b>Direction vs. volatility:</b> every main model will also be fit to large up months, so we "
-            "can separate indicators that forecast downside risk from those that forecast volatility.",
+            "<b>Use log scales for VIX and realized volatility.</b> I'll still compare against raw VIX as "
+            "a check.",
+            "<b>Avoid putting overlapping predictors in the same model.</b> I'm keeping log(VIX) and "
+            "dropping realized volatility. Momentum and drawdown are the next most overlapping pair, so "
+            "I'll compare models with one or the other and let the lasso choose among all of them.",
+            "<b>The change in VIX isn't a straight-line effect.</b> Both big rises and big falls in VIX "
+            "come before drops, so I'll test a curved term rather than a simple linear one.",
+            "<b>Months aren't independent.</b> Drops cluster, so I need HAC standard errors and should "
+            "check whether the residuals are correlated over time.",
+            f"<b>Events are rare.</b> With about {ev['EPV_parsimonious_7']:.1f} events per predictor, I "
+            f"should favor small models and use lasso and Firth regression as checks.",
+            "<b>Volatility versus direction.</b> I'll fit the main models to big up months too, so I can "
+            "tell which indicators point to downside risk and which just point to big moves.",
         ]),
     ]
 
 
 def sec_methods():
-    cand = [["Model", "Predictors", "Purpose"],
-            ["M0", "Intercept only", "Baseline (historical frequency)"],
-            ["M1", "log(VIX)", "Single best-known fear gauge"],
-            ["M2", "slope, credit, dff_chg", "Macro and credit conditions"],
-            ["M3", "log(VIX), dvix, mom12, dd", "Market behavior"],
-            ["M4", "log(VIX), dvix, slope, credit, dff_chg, mom12, dd", "Full parsimonious model"],
-            ["M5", "M4 + natural spline on log(VIX), df = 3", "Tests nonlinearity"],
-            ["M6", "Lasso logistic on all standardized predictors", "Selection under collinearity"],
-            ["M7", "Firth logistic on M4", "Rare-event bias correction"]]
+    callout = box([P("MAIN MODEL: LOGISTIC REGRESSION", "callout"),
+                   P("Outcome: did the S&amp;P 500 fall 5% or more next month? (yes = 1, no = 0)",
+                     "callout_sub")], bg="#fdf6f6", border=ACCENT, pad=10)
+    cand = [["Model", "Predictors", "What it tells me"],
+            ["M0", "None (intercept only)", "The historical frequency of drops. Every other model has "
+                                            "to beat this to be useful."],
+            ["M1", "log(VIX)", "Whether VIX on its own is enough."],
+            ["M2", "slope, credit, dff_chg", "Whether macro and credit conditions matter."],
+            ["M3", "log(VIX), dvix, mom12, dd", "Whether recent market behavior matters."],
+            ["M4", "All seven of the above", "Whether combining everything helps."],
+            ["M5", "M4 with a curved effect for log(VIX)",
+             "Whether risk rises faster or slower at very high VIX levels."],
+            ["M6", "Lasso on all predictors", "Automatically shrinks weak predictors toward zero, "
+                                              "which helps when predictors overlap."],
+            ["M7", "Firth logistic regression on M4",
+             "Corrects the bias ordinary logistic regression has when events are rare."]]
     return [
-        ktable(cand, widths=[0.6 * inch, 3.3 * inch, TEXT_W - 3.9 * inch], lead=[
-            P("4. Planned methodology", "h1"), P(
-            f"The main response is the binary indicator y5 ({LE} {MINUS}5% next month), modeled with "
-            "logistic regression because the outcome is binary and odds ratios are interpretable. We "
-            "will compare the following candidate models:")]),
+        KeepTogether([P("4. Planned methodology", "h1"), callout, Spacer(1, 8)]),
+        P("Logistic regression is the natural choice because the outcome is a yes or no. It models the "
+          "probability of a drop directly, always gives a probability between 0 and 1, and its "
+          "coefficients translate into odds ratios, which are easy to explain. The model is:"),
+        P("log( p / (1 " + MINUS + " p) )  =  \u03b2<sub>0</sub> + \u03b2<sub>1</sub>x<sub>1</sub> + "
+          "\u03b2<sub>2</sub>x<sub>2</sub> + \u2026 + \u03b2<sub>k</sub>x<sub>k</sub>", "formula"),
+        P("where p is the probability of a 5%+ drop next month and x<sub>1</sub>, ..., "
+          "x<sub>k</sub> are the indicators measured at the end of this month. Each odds ratio, "
+          "e<super>\u03b2</super>, tells me how the odds of a drop change when that indicator goes up by "
+          "one unit (or one standard deviation), holding the others fixed. An odds ratio above 1 means "
+          "higher risk; below 1 means lower risk."),
+        ktable(cand, widths=[0.55 * inch, 2.2 * inch, TEXT_W - 2.75 * inch],
+               lead=[P("4.1 The candidate models", "h2"),
+                     P("I'm building up from the simplest model to more complex ones, so I can see what "
+                       "each group of indicators adds:")]),
         Spacer(1, 6),
+        P("4.2 Cross-validation", "h2"),
+        P("Cross-validation is how I'll pick the final model. The catch is that ordinary k-fold "
+          "cross-validation shuffles months randomly, so a model could be trained on 2009 and tested on "
+          "2008. With time series that leaks information from the future. Instead I'll use "
+          "<b>time-series (rolling-origin) cross-validation</b>: train on every month up to a cutoff, "
+          "predict the next 12 months, then move the cutoff forward a year and repeat. The first "
+          "training window is Feb 1990 to Dec 2004, so every prediction from Jan 2005 onward is made "
+          "using only data that was available at the time. I'll use it in two ways:"),
         *bullets([
-            "<b>Link functions:</b> logit vs. probit vs. complementary log-log for the chosen "
-            "specification, compared by AIC and BIC; keep logit unless another link improves AIC by 2 or more.",
-            "<b>Inference under time dependence:</b> HAC (Newey-West, 3 lags) intervals alongside "
-            "conventional ones.",
-            "<b>Penalized and bias-reduced fits:</b> lasso with the penalty tuned by time-series "
-            "cross-validation; Firth regression, compared with ordinary maximum likelihood.",
-            "<b>Diagnostics:</b> VIFs, separation checks, linearity on the logit scale, binned residuals, "
-            "Cook's distance and leverage (refitting without the top influential months), autocorrelation "
-            "of residuals, and Hosmer-Lemeshow with calibration plots.",
-            "<b>Out-of-sample evaluation:</b> an expanding window trained on Feb 1990 to Dec 2004 and "
-            "tested on Jan 2005 onward, refit each January using only rows whose outcomes were known at the "
-            "forecast date. Metrics: ROC AUC, precision-recall AUC, Brier score and Brier skill vs. M0, "
-            "log loss, and calibration, with 95% block-bootstrap intervals (12-month blocks), because "
-            "standard tests assume independence.",
-            f"<b>Robustness:</b> {MINUS}7% and {MINUS}10% thresholds, excluding 2008 to 2009 and 2020, "
-            "1990 to 2007 vs. 2008 to 2026 subperiods, raw vs. log VIX, and the large-up-month comparison.",
-            "<b>Model selection</b> will rest on out-of-sample performance and parsimony, not in-sample "
-            "fit alone.",
+            "<b>Comparing models</b> on predictions they haven't seen, using AUC (how well the model "
+            "ranks risky months above calm ones), the Brier score (how accurate the probabilities are) "
+            "compared with M0, and calibration (whether a predicted 20% actually happens about 20% of "
+            "the time). Because months aren't independent, I'll get confidence intervals by resampling "
+            "12-month blocks rather than individual months.",
+            "<b>Tuning the lasso</b>, using the same time-ordered splits to choose how hard it shrinks "
+            "the coefficients.",
+        ]),
+        P("4.3 Other checks", "h2"),
+        *bullets([
+            "<b>Link functions:</b> compare the standard logit link with probit and complementary "
+            "log-log, and keep logit unless another improves AIC by 2 or more.",
+            "<b>Diagnostics:</b> VIFs, linearity on the log-odds scale, binned residuals, influential "
+            "months (refitting without them), residual autocorrelation, and calibration.",
+            f"<b>Robustness:</b> {MINUS}7% and {MINUS}10% thresholds, dropping 2008 to 2009 and 2020, "
+            "splitting the sample at 2008, raw versus log VIX, and big up months.",
         ]),
     ]
 
 
 def sec_prelim(r):
-    m4, fs, pp, m1, vif, br, ev = r["m4"], r["fs"], r["pp"], r["m1"], r["m4vif"], r["br"], r["ev"]
-    rows = [["Predictor", "OR per 1 SD", "95% CI", "95% CI (HAC)", "p", "OR per meaningful unit"]]
-    for v, row in m4.iterrows():
-        rows.append([row["label"], f2(row["OR_sd"]), ci(row["OR_sd_lo"], row["OR_sd_hi"]),
-                     ci(row["OR_sd_lo_hac"], row["OR_sd_hi_hac"]), f"{row['p']:.2f}",
-                     f"{row['OR_unit']:.2f} per {row['unit']}"])
-    fsr = [["Model", "Predictors", "Log-likelihood", "AIC", "BIC", "In-sample AUC"]]
-    for name, row in fs.iterrows():
-        fsr.append([name, int(row["k"]), f"{row['loglik']:.1f}", f"{row['AIC']:.1f}",
-                    f"{row['BIC']:.1f}", f"{row['AUC_in_sample']:.2f}"])
-    m0, m1s, m4s = fs.iloc[0], fs.iloc[1], fs.iloc[2]
-    lr = 2 * (m4s["loglik"] - m0["loglik"])
-    from scipy import stats
-    lr_p = stats.chi2.sf(lr, int(m4s["k"]))
-    n_sig = int((m4["p"] < 0.05).sum())
-    lv = m4.loc["log_vix"]
+    mfit, mor, m4, pp, m1, vif, br, ev = (r["mfit"], r["mor"], r["m4"], r["pp"], r["m1"],
+                                           r["m4vif"], r["br"], r["ev"])
+    n, events = len(r["df"]), int(ev.loc["y5", "events"])
+    # Table 2: fit comparison
+    fr = [["Model", "Predictors", "AIC", "BIC", "In-sample AUC", f"LR test vs. M0"]]
+    best_aic = mfit["AIC"].idxmin()
+    for name, row in mfit.iterrows():
+        lr = "" if row["k"] == 0 else (f"{CHI} = {row['LR_vs_M0']:.1f}, "
+                                        + ("p &lt; 0.001" if row["p_vs_M0"] < 0.001 else f"p = {row['p_vs_M0']:.3f}"))
+        fr.append([f"{name}: {row['description']}", int(row["k"]), f"{row['AIC']:.1f}",
+                   f"{row['BIC']:.1f}", f"{row['AUC_in_sample']:.2f}", lr])
+    bold_fit = {(list(mfit.index).index(best_aic) + 1, 2)}
+    # Table 3: ORs across M1-M4
+    order = ["log_vix", "dvix", "slope", "credit", "dff_chg", "mom12", "dd"]
+    labels = dict(zip(mor.predictor, mor.label))
+    orr = [["Predictor", "M1: VIX only", "M2: Macro and credit", "M3: Market behavior", "M4: All seven"]]
+    bold_or = set()
+    for i, v in enumerate(order, start=1):
+        line = [labels[v]]
+        for j, mdl in enumerate(["M1", "M2", "M3", "M4"], start=1):
+            sub = mor[(mor.model == mdl) & (mor.predictor == v)]
+            if sub.empty:
+                line.append("\u2013")
+            else:
+                s = sub.iloc[0]
+                line.append(f"{s.OR_sd:.2f} ({s.lo:.2f} to {s.hi:.2f})")
+                if s.p < 0.05:
+                    bold_or.add((i, j))
+        orr.append(line)
+    m2c, m2s, m2f = OR(mor, "M2", "credit"), OR(mor, "M2", "slope"), OR(mor, "M2", "dff_chg")
+    m3v = OR(mor, "M3", "log_vix")
+    m4c = OR(mor, "M4", "credit")
+    f = mfit
+    d12 = abs(f.loc["M2", "AIC"] - f.loc["M1", "AIC"])
     n_out = int(br["outside"].sum())
+    hac_ratio = (m4["se_hac"] / m4["se"])
     return [
-        ktable(rows, widths=[1.35 * inch, 0.7 * inch, 0.95 * inch, 0.95 * inch, 0.4 * inch,
-                             TEXT_W - 4.35 * inch], lead=[
-            P("5. Preliminary results", "h1"),
-            P(f"As a first fit we estimated M4 on the full sample ({len(r['df'])} months, "
-              f"{int(ev.loc['y5', 'events'])} events). This is in-sample and preliminary; the "
-              f"out-of-sample evaluation in Section 4 is the real test.")],
-               caption="Table 2. M4 logistic regression for a decline of 5% or more next month. Odds "
-                       "ratios hold the other six predictors fixed. HAC intervals use Newey-West "
-                       "standard errors with 3 lags."),
-        figure("fig08_m4_forest.png", "Figure 4. M4 odds ratios per 1 SD with conventional and HAC 95% "
-               "intervals. An interval crossing 1 means no clear association, holding the others fixed.",
-               width=TEXT_W * 0.8),
-        ktable(fsr, widths=[1.6 * inch, 0.8 * inch, 1.05 * inch, 0.7 * inch, 0.7 * inch,
-                            TEXT_W - 4.85 * inch],
-               caption="Table 3. In-sample fit for the baseline (M0), log(VIX) alone (M1), and M4."),
-        P(f"<b>Interpretation.</b> Taken together, the seven indicators clearly carry information: M4 "
-          f"beats the intercept-only model by a likelihood-ratio test ({CHI} = {lr:.1f} on "
-          f"{int(m4s['k'])} df, {'p &lt; 0.001' if lr_p < 0.001 else f'p = {lr_p:.3f}'}) and raises the in-sample AUC from "
-          f"{m1s['AUC_in_sample']:.2f} with log(VIX) alone to {m4s['AUC_in_sample']:.2f}. But "
-          f"{'none' if n_sig == 0 else str(n_sig)} of the seven odds ratios is individually "
-          f"distinguishable from 1 at the 5% level, and M4's AIC ({m4s['AIC']:.1f}) and BIC "
-          f"({m4s['BIC']:.1f}) are both worse than those of log(VIX) alone ({m1s['AIC']:.1f} and "
-          f"{m1s['BIC']:.1f}). The indicators largely measure the same underlying stress, so once they "
-          f"are entered together the data cannot say which one matters. On its own, each doubling of "
-          f"VIX is associated with a {m1['OR_doubling']:.1f}-fold increase in the odds of a decline "
-          f"(95% CI {ci(m1['lo'], m1['hi'])}); in M4 the log(VIX) odds ratio per SD shrinks from "
-          f"{m1['OR_sd']:.2f} to {lv['OR_sd']:.2f}. The signs are mostly sensible: higher VIX and wider "
-          f"credit spreads go with higher risk, and rate cuts go with higher risk "
-          f"(p = {m4.loc['dff_chg', 'p']:.2f}), consistent with the Fed easing into stress. These are "
-          f"associations, not causal effects: VIX does not cause declines, it reflects the market's "
-          f"own expectation of turbulence."),
-        P(f"<b>In probabilities.</b> Holding the other predictors at their medians, M4's estimated "
-          f"chance of a 5%+ decline next month is {pct(pp.loc[15, 'p'])} at VIX = 15 "
-          f"(95% CI {pct(pp.loc[15, 'lo'])} to {pct(pp.loc[15, 'hi'])}), {pct(pp.loc[25, 'p'])} at VIX = 25 "
-          f"({pct(pp.loc[25, 'lo'])} to {pct(pp.loc[25, 'hi'])}), and {pct(pp.loc[40, 'p'])} at VIX = 40 "
-          f"({pct(pp.loc[40, 'lo'])} to {pct(pp.loc[40, 'hi'])}). The wide interval at VIX = 40 partly "
-          f"reflects an unrealistic scenario: VIX rarely reaches 40 while credit spreads and drawdowns "
-          f"stay at their medians. The final report will present scenario probabilities with all "
-          f"indicators set to historically typical stress values."),
+        ktable(fr, widths=[1.85 * inch, 0.85 * inch, 0.6 * inch, 0.6 * inch, 0.95 * inch,
+                           TEXT_W - 4.85 * inch], bold_cells=bold_fit,
+               lead=[P("5. Preliminary results", "h1"),
+                     P(f"So far I've fit models M0 through M4 on all {n} months. Table 2 compares them "
+                       f"side by side, and the rest of this section walks through each one. Lower AIC "
+                       f"and BIC mean a better balance of fit and simplicity; BIC penalizes extra "
+                       f"predictors more heavily.")],
+               caption="Table 2. Fit comparison for M0 to M4 (best AIC in bold). The likelihood-ratio "
+                       "(LR) test asks whether the model fits better than the baseline."),
+        ktable(orr, widths=[1.45 * inch] + [(TEXT_W - 1.45 * inch) / 4] * 4, bold_cells=bold_or,
+               caption="Table 3. Odds ratios per one-standard-deviation increase, with 95% confidence "
+                       "intervals, for each model. Bold means the interval excludes 1 (p &lt; 0.05). "
+                       "A dash means the predictor isn't in that model."),
+        P("5.1 M0: the baseline", "h2"),
+        P(f"With no predictors, the model gives every month the same probability of a drop: "
+          f"{events} out of {n}, or {pct(events / n)}. This is the bar the other models have to clear."),
+        P("5.2 M1: VIX on its own", "h2"),
+        P(f"VIX alone is a clear improvement over the baseline. Each doubling of VIX is associated with "
+          f"about <b>{m1['OR_doubling']:.1f} times higher odds</b> of a 5%+ drop the next month (95% CI "
+          f"{ci(m1['lo'], m1['hi'])}). It has the {'lowest' if best_aic == 'M1' else 'second-lowest'} AIC "
+          f"({f.loc['M1', 'AIC']:.1f}) and the lowest BIC ({f.loc['M1', 'BIC']:.1f}) of all the models, "
+          f"with an in-sample AUC of {f.loc['M1', 'AUC_in_sample']:.2f}."),
+        P("5.3 M2: macro and credit conditions", "h2"),
+        P(f"This one surprised me: all three predictors are significant. A one-standard-deviation wider "
+          f"credit spread roughly <b>doubles the odds</b> of a drop (OR {m2c.OR_sd:.2f}, 95% CI "
+          f"{ci(m2c.lo, m2c.hi)}). Rate cuts are linked to higher risk (OR {m2f.OR_sd:.2f}, "
+          f"{ci(m2f.lo, m2f.hi)}), which fits with the Fed cutting rates as stress builds. And the yield "
+          f"curve, which showed nothing on its own in Table 1, becomes significant once the credit spread "
+          f"is in the model (OR {m2s.OR_sd:.2f}, {ci(m2s.lo, m2s.hi)}). Holding credit conditions fixed, "
+          f"a flatter curve goes with higher risk. M2's AIC ({f.loc['M2', 'AIC']:.1f}) is within "
+          f"{d12:.1f} of M1's, which is essentially a tie, and it has a slightly higher AUC "
+          f"({f.loc['M2', 'AUC_in_sample']:.2f})."),
+        P("5.4 M3: market behavior", "h2"),
+        P(f"None of the four market-behavior predictors is significant on its own here. log(VIX) comes "
+          f"closest (OR {m3v.OR_sd:.2f}, p = {m3v.p:.2f}). Drawdown and momentum overlap heavily with VIX "
+          f"and with each other, so they mostly split the same information. M3's AIC ({f.loc['M3', 'AIC']:.1f}) is "
+          f"worse than M1's even though it includes M1's predictor plus three more, so the extra "
+          f"three don't earn their place."),
+        P("5.5 M4: all seven predictors", "h2"),
+        P(f"Putting everything together, the seven indicators are jointly significant "
+          f"({CHI} = {f.loc['M4', 'LR_vs_M0']:.1f} on 7 df, p &lt; 0.001), and the in-sample AUC rises to "
+          f"{f.loc['M4', 'AUC_in_sample']:.2f}. But no single odds ratio is significant, and M4 has the "
+          f"worst AIC ({f.loc['M4', 'AIC']:.1f}) and BIC ({f.loc['M4', 'BIC']:.1f}) of M1 to M4. The credit "
+          f"spread's odds ratio drops from {m2c.OR_sd:.2f} in M2 to {m4c.OR_sd:.2f} in M4 once VIX and "
+          f"drawdown are added, because they're all reacting to the same underlying stress. The model "
+          f"can tell that something in the group matters, but not which one."),
+        figure("fig08_m4_forest.png",
+               "Figure 4. M4 odds ratios per one standard deviation, with ordinary and HAC 95% intervals. "
+               "An interval that crosses 1 means no clear effect once the other predictors are held fixed.",
+               width=TEXT_W * 0.78),
+        P(f"To put this in probability terms: holding the other predictors at their medians, M4 gives a "
+          f"{pct(pp.loc[15, 'p'])} chance of a 5%+ drop next month when VIX is 15, {pct(pp.loc[25, 'p'])} "
+          f"when it's 25, and {pct(pp.loc[40, 'p'])} when it's 40. The interval at VIX = 40 is very wide "
+          f"({pct(pp.loc[40, 'lo'])} to {pct(pp.loc[40, 'hi'])}), partly because that combination is "
+          f"unrealistic: VIX rarely hits 40 while credit spreads and drawdowns stay normal. In the final "
+          f"report I'll show scenarios where all the indicators move together."),
         figure("fig09_m4_binned_residuals.png",
-               "Figure 5. Binned residuals for M4: average observed minus fitted outcome in 20 bins "
-               "ordered by fitted probability, with approximate 95% bands.", width=TEXT_W * 0.46),
-        P(f"<b>Diagnostics.</b> The largest VIF in M4 is {vif.max():.1f} "
-          f"({m4.loc[vif.idxmax(), 'label'].lower()}), just above the usual threshold of 5; the next "
-          f"largest is {vif.drop(vif.idxmax()).max():.1f} "
-          f"({m4.loc[vif.drop(vif.idxmax()).idxmax(), 'label'].lower()}). This matches "
-          f"the collinearity seen in the EDA and is the main reason for the wide intervals. The binned "
-          f"residual plot (Figure 5) shows {n_out} of 20 bins outside the bands, about what chance alone "
-          f"would produce, so there is no clear evidence of misfit in-sample. There is no sign of "
-          f"separation: all coefficients and standard errors are moderate and the fit converged. HAC "
-          f"intervals are close to the conventional ones, so month-to-month dependence does not change "
-          f"any conclusion so far."),
+               "Figure 5. Binned residuals for M4: the average gap between what happened and what the "
+               "model predicted, in 20 groups of months sorted by predicted probability. Points inside "
+               "the grey bands are consistent with a good fit.", width=TEXT_W * 0.46),
+        P(f"<b>Diagnostics for M4.</b> The largest VIF is {vif.max():.1f} "
+          f"({m4.loc[vif.idxmax(), 'label'].lower()}), just above the usual cutoff of 5, and the next "
+          f"largest is {vif.drop(vif.idxmax()).max():.1f}. That matches the overlap I saw in the EDA and "
+          f"explains the wide intervals. In the binned residual plot (Figure 5), {n_out} of 20 groups "
+          f"falls outside the bands, which is about what I'd expect by chance, so there's no obvious "
+          f"misfit. The fit converged with no signs of separation. The HAC standard errors are within "
+          f"about {100 * (abs(hac_ratio - 1)).max():.0f}% of the ordinary ones, so the month-to-month "
+          f"dependence doesn't change any conclusions so far."),
+        P(f"<b>What I take from this.</b> Simpler models do as well as the full one. VIX alone (M1) and "
+          f"the macro model (M2) fit about equally well, and adding everything (M4) doesn't pay for its "
+          f"extra predictors. That's why the next stage focuses on comparing these models on data they "
+          f"haven't seen."),
     ]
 
 
@@ -526,18 +682,14 @@ def sec_next():
     return [
         P("6. Next steps", "h1"),
         *bullets([
-            "Fit and compare candidate models M0 to M7 (AIC, BIC), including link functions, lasso, and Firth.",
-            "Resolve the momentum and drawdown overlap and test a nonlinear term for the VIX change.",
-            "Complete diagnostics: influence, residual autocorrelation, and calibration.",
-            "Run the rolling-origin out-of-sample evaluation against the historical base rate.",
-            f"Robustness checks: {MINUS}7% and {MINUS}10% thresholds, crisis exclusion, subperiods, and large up months.",
+            "Fit M5 to M7 (curved VIX effect, lasso, Firth) and compare link functions.",
+            "Test a model that combines VIX with the macro predictors, since M1 and M2 each did well.",
+            "Resolve the momentum and drawdown overlap and test a curved term for the VIX change.",
+            "Complete the diagnostics: influential months, residual autocorrelation, and calibration.",
+            "Run the time-series cross-validation against the historical base rate.",
+            f"Robustness checks: {MINUS}7% and {MINUS}10% thresholds, crisis exclusion, subperiods, and big up months.",
             "Write the final report and presentation.",
         ]),
-        P("7. Reproducibility", "h1"),
-        P(f"All code and data are at <link href='{FOLDER_URL}' color='#1a56db'>{FOLDER_URL}</link>. "
-          "Running the scripts in <font face='Courier'>src/</font> in numbered order (after "
-          "<font face='Courier'>pip install -r requirements.txt</font>) reproduces every table and "
-          "figure, and <font face='Courier'>src/progress_report_dec4.py</font> rebuilds this PDF."),
     ]
 
 

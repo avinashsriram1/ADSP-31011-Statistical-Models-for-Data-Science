@@ -1,0 +1,4 @@
+model,k,loglik,AIC,BIC,AUC_in_sample
+M0 intercept only,0,-131.816,265.632,269.721,0.5
+M1 log(VIX),1,-121.155,246.309,254.487,0.723115
+M4 seven predictors,7,-116.574,249.147,281.86,0.759918
