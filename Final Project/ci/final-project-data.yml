@@ -51,6 +51,12 @@ jobs:
       - name: 03 - EDA
         run: python src/03_eda.py
 
+      - name: 04 - preliminary model
+        run: python src/04_models_fullsample.py
+
+      - name: Progress report PDF
+        run: python src/progress_report_dec4.py
+
       # Runs even if an earlier step failed, so partial downloads are kept.
       - name: Commit outputs
         if: ${{ !cancelled() }}
