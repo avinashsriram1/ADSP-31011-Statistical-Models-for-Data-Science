@@ -212,16 +212,16 @@ def title_block(r):
         P(COURSE, "subtitle"),
         P(f"{AUTHOR} &nbsp;|&nbsp; {DATE}", "subtitle"),
         Spacer(1, 8), links, Spacer(1, 6),
-        P(f"<b>Summary.</b> I'm asking whether a handful of widely watched market-stress indicators, "
-          f"measured at the end of a month, can tell us when the S&amp;P 500 is more likely to drop 5% "
-          f"or more the following month. My dataset covers {len(df)} months "
-          f"({df.index.min():%b %Y} to {df.index.max():%b %Y}), and {int(ev['events'])} of them were "
-          f"followed by a drop that size. Three things stand out so far. Big drops cluster in stressful "
-          f"periods. VIX and credit spreads are usually elevated beforehand. And VIX is at least as good "
-          f"at flagging big <i>up</i> months, so part of what it measures is volatility rather than "
-          f"downside risk. In my first round of models, VIX on its own and a small macro model fit about "
-          f"as well as a model with all seven indicators, which tells me the indicators overlap a lot "
-          f"and that simpler models are the way to go."),
+        P(f"<b>Summary.</b> This project asks whether a handful of widely watched market-stress "
+          f"indicators, measured at the end of a month, can signal when the S&amp;P 500 is more likely "
+          f"to fall 5% or more the following month. The dataset covers {len(df)} months "
+          f"({df.index.min():%b %Y} to {df.index.max():%b %Y}), {int(ev['events'])} of which were "
+          f"followed by a drop that size. Three patterns stand out so far: big drops cluster in "
+          f"stressful periods, VIX and credit spreads are usually elevated beforehand, and VIX is at "
+          f"least as good at flagging big <i>up</i> months, meaning part of what it captures is "
+          f"volatility rather than downside risk. In the first round of models, VIX alone and a small "
+          f"macro model fit at least as well as a model with all seven indicators, which suggests the "
+          f"indicators overlap heavily and that simpler models are the better path forward."),
     ]
 
 
