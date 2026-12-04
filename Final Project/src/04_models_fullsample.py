@@ -1,11 +1,14 @@
-"""Step 4 (preliminary, for the Dec 4 progress report): full-sample logistic model M4.
+"""Step 4 (preliminary, for the Dec 4 progress report): full-sample logistic models M0-M4.
 
-M4 uses one variable from the vix/rv pair (log VIX, per the EDA) plus the macro and
-market-behavior predictors. This is an in-sample, preliminary fit. Candidate-model
-comparison, link functions, lasso, Firth, and out-of-sample evaluation follow later.
+Fits the first five candidate models in the order they are described in the report:
+M0 (intercept only), M1 (log VIX), M2 (macro/credit), M3 (market behavior), and M4 (all
+seven predictors), then runs diagnostics on M4. M5-M7 (spline, lasso, Firth) and the
+out-of-sample evaluation follow in later scripts.
 
 Outputs
 -------
+tables/models_m0_m4_fit.csv    k, log-likelihood, AIC, BIC, in-sample AUC, LR test vs. M0
+tables/models_m0_m4_ors.csv    ORs per 1 SD with 95% CIs for every predictor in M1-M4
 tables/m4_coefficients.csv     ORs per 1 SD and per meaningful unit, conventional and HAC 95% CIs
 tables/m4_fit_stats.csv        n, events, log-likelihood, AIC, BIC, in-sample AUC vs. M0 and M1
 tables/m4_vif.csv              VIFs for the M4 predictors
@@ -32,6 +35,15 @@ from statsmodels.stats.outliers_influence import variance_inflation_factor
 from utils import FIGURES, MAIN_RESPONSE, REPORT, TABLES, df_to_markdown, load_monthly
 
 M4 = ["log_vix", "dvix", "slope", "credit", "dff_chg", "mom12", "dd"]
+MODELS = {  # candidate models M0-M4, in report order
+    "M0": [],
+    "M1": ["log_vix"],
+    "M2": ["slope", "credit", "dff_chg"],
+    "M3": ["log_vix", "dvix", "mom12", "dd"],
+    "M4": M4,
+}
+MODEL_NAMES = {"M0": "Baseline (intercept only)", "M1": "VIX only", "M2": "Macro and credit",
+               "M3": "Market behavior", "M4": "All seven predictors"}
 HAC_LAGS = 3
 
 # (scale on the raw variable, human-readable unit) for "meaningful unit" odds ratios
@@ -78,6 +90,31 @@ def main() -> None:
     m0 = sm.GLM(y, np.ones((len(y), 1)), family=sm.families.Binomial()).fit()
     m1 = fit(y, df[["log_vix"]])
 
+    # ---------------------------------------------------------------- M0-M4 in order
+    fits = {"M0": m0}
+    for name, cols in MODELS.items():
+        if cols:
+            fits[name] = fit(y, df[cols])
+    fit_rows, or_rows = [], []
+    for name, f in fits.items():
+        cols = MODELS[name]
+        lr_m = 2 * (f.llf - m0.llf)
+        fit_rows.append(dict(
+            model=name, description=MODEL_NAMES[name], predictors=", ".join(cols) or "none",
+            k=len(cols), loglik=f.llf, AIC=f.aic, BIC=f.bic_llf,
+            AUC_in_sample=auc(y, f.predict()) if cols else 0.5,
+            LR_vs_M0=lr_m if cols else np.nan,
+            p_vs_M0=stats.chi2.sf(lr_m, len(cols)) if cols else np.nan,
+            n_sig_05=int((f.pvalues.drop("const") < 0.05).sum()) if cols else 0))
+        ci_m = f.conf_int()
+        for v in cols:
+            or_rows.append(dict(model=name, predictor=v, label=LABELS[v],
+                                OR_sd=np.exp(f.params[v] * sd[v]),
+                                lo=np.exp(ci_m.loc[v, 0] * sd[v]), hi=np.exp(ci_m.loc[v, 1] * sd[v]),
+                                p=f.pvalues[v]))
+    pd.DataFrame(fit_rows).set_index("model").to_csv(TABLES / "models_m0_m4_fit.csv", float_format="%.6g")
+    pd.DataFrame(or_rows).to_csv(TABLES / "models_m0_m4_ors.csv", index=False, float_format="%.6g")
+
     # ---------------------------------------------------------------- coefficients
     ci = m4.conf_int()
     ci_h = m4_hac.conf_int()
@@ -96,7 +133,7 @@ def main() -> None:
             OR_unit_lo_hac=np.exp(ci_h.loc[v, 0] * k), OR_unit_hi_hac=np.exp(ci_h.loc[v, 1] * k),
         ))
     coef = pd.DataFrame(rows).set_index("predictor")
-    coef.to_csv(TABLES / "m4_coefficients.csv")
+    coef.to_csv(TABLES / "m4_coefficients.csv", float_format="%.6g")
 
     # separation / instability check
     max_z = float((m4.params.abs() / m4.bse).max())
@@ -114,7 +151,7 @@ def main() -> None:
     ]).set_index("model")
     lr = 2 * (m4.llf - m0.llf)
     lr_p = stats.chi2.sf(lr, len(M4))
-    fs.to_csv(TABLES / "m4_fit_stats.csv")
+    fs.to_csv(TABLES / "m4_fit_stats.csv", float_format="%.6g")
 
     # M1 (log VIX alone) for comparison with M4's log(VIX) coefficient
     b1, ci1 = m1.params["log_vix"], m1.conf_int().loc["log_vix"]
@@ -122,13 +159,13 @@ def main() -> None:
         model="M1 log(VIX) only", OR_doubling=np.exp(b1 * np.log(2)),
         lo=np.exp(ci1[0] * np.log(2)), hi=np.exp(ci1[1] * np.log(2)), p=m1.pvalues["log_vix"],
         OR_sd=np.exp(b1 * sd["log_vix"]))]).set_index("model")
-    m1_tab.to_csv(TABLES / "m1_coefficient.csv")
+    m1_tab.to_csv(TABLES / "m1_coefficient.csv", float_format="%.6g")
 
     # ---------------------------------------------------------------- VIF
     Xc = sm.add_constant(X)
     vif = pd.Series([variance_inflation_factor(Xc.values, i) for i in range(1, Xc.shape[1])],
                     index=M4, name="VIF")
-    vif.to_csv(TABLES / "m4_vif.csv")
+    vif.to_csv(TABLES / "m4_vif.csv", float_format="%.6g")
 
     # ---------------------------------------------------------------- predicted probabilities
     med = X.median()
@@ -145,7 +182,7 @@ def main() -> None:
         pp_rows.append(dict(vix=v, p=expit(eta), lo=expit(eta - 1.96 * se_eta),
                             hi=expit(eta + 1.96 * se_eta)))
     pp = pd.DataFrame(pp_rows).set_index("vix")
-    pp.to_csv(TABLES / "m4_pred_probs.csv")
+    pp.to_csv(TABLES / "m4_pred_probs.csv", float_format="%.6g")
 
     # ---------------------------------------------------------------- binned residuals
     nb = 20
@@ -159,7 +196,7 @@ def main() -> None:
                        band=2 * np.sqrt(pb.mean() * (1 - pb.mean()) / len(b))))
     br = pd.DataFrame(br)
     br["outside"] = br["resid_mean"].abs() > br["band"]
-    br.to_csv(TABLES / "m4_binned_residuals.csv", index=False)
+    br.to_csv(TABLES / "m4_binned_residuals.csv", index=False, float_format="%.6g")
 
     fig, ax = plt.subplots(figsize=(6.5, 4))
     ax.plot(br["p_mean"], br["band"], color="grey", lw=1)
@@ -224,6 +261,8 @@ def main() -> None:
     print(vif.round(2).to_string())
     print(pp.to_string())
     print(m1_tab.to_string())
+    print(pd.DataFrame(fit_rows).set_index("model").drop(columns="predictors").round(3).to_string())
+    print(pd.DataFrame(or_rows).round(3).to_string())
 
 
 if __name__ == "__main__":
