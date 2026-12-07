@@ -42,9 +42,9 @@ Interaction test: M9 vs M8 LR = 8.82 on 2 df, p = 0.012.
 | M4 without 12-month return | 6 | 247.6 | 276.2 | 0.765 | Change in VIX p=0.285; 10y-2y slope p=0.123; Baa-10y spread p=0.152; Change in fed funds p=0.061; Drawdown from 1-yr high p=0.551 |
 | M4 without drawdown | 6 | 247.2 | 275.8 | 0.7609 | Change in VIX p=0.305; 10y-2y slope p=0.142; Baa-10y spread p=0.215; Change in fed funds p=0.064; 12-month return p=0.369 |
 | M1 + change in VIX | 2 | 248.1 | 260.4 | 0.7216 | Change in VIX p=0.670 |
-| M1 + |change in VIX| | 2 | 244 | 256.3 | 0.7472 | |Change in VIX| p=0.038 |
-| M1 + change in VIX + |change in VIX| | 3 | 246 | 262.4 | 0.7456 | Change in VIX p=0.872; |Change in VIX| p=0.040 |
-| M8 + |change in VIX| | 5 | 242.9 | 267.4 | 0.7993 | 10y-2y slope p=0.160; Baa-10y spread p=0.045; Change in fed funds p=0.087; |Change in VIX| p=0.038 |
+| M1 + \|change in VIX\| | 2 | 244 | 256.3 | 0.7472 | \|Change in VIX\| p=0.038 |
+| M1 + change in VIX + \|change in VIX\| | 3 | 246 | 262.4 | 0.7456 | Change in VIX p=0.872; \|Change in VIX\| p=0.040 |
+| M8 + \|change in VIX\| | 5 | 242.9 | 267.4 | 0.7993 | 10y-2y slope p=0.160; Baa-10y spread p=0.045; Change in fed funds p=0.087; \|Change in VIX\| p=0.038 |
 
 ## Firth (M7) vs ordinary maximum likelihood (M4)
 
