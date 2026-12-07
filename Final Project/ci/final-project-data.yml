@@ -1,6 +1,6 @@
 # GitHub Actions workflow for the Final Project.
 # To enable: copy this file to .github/workflows/final-project-data.yml at the REPO ROOT.
-name: Final Project - build data and EDA
+name: Final Project - build data, analysis, and reports
 
 on:
   workflow_dispatch:
@@ -45,17 +45,21 @@ jobs:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python src/01_get_data.py ${{ inputs.refresh && '--refresh' || '' }}
 
-      - name: 02 - build monthly dataset and checks
-        run: python src/02_build_features.py
+      # Runs every numbered analysis script in order (02, 03, 04, 05, ...), so new
+      # stages are picked up automatically without editing this workflow.
+      - name: Analysis scripts
+        run: |
+          for f in $(ls src/[0-9][0-9]_*.py | grep -v 01_get_data); do
+            echo "::group::$f"
+            python "$f"
+            echo "::endgroup::"
+          done
 
-      - name: 03 - EDA
-        run: python src/03_eda.py
-
-      - name: 04 - preliminary model
-        run: python src/04_models_fullsample.py
-
-      - name: Progress report PDF
-        run: python src/progress_report_dec4.py
+      - name: Report PDFs
+        run: |
+          for f in src/*report*.py; do
+            python "$f"
+          done
 
       # Runs even if an earlier step failed, so partial downloads are kept.
       - name: Commit outputs
@@ -67,7 +71,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "Final Project: rebuild data and EDA outputs"
+            git commit -m "Final Project: rebuild data, tables, figures, and reports"
             git pull --rebase
             git push
           fi

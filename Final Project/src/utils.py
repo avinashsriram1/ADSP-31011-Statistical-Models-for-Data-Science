@@ -31,7 +31,7 @@ MONTHLY_CSV = PROCESSED / "monthly.csv"
 DAILY_START = "1988-12-01"   # gives 12-month momentum and 252-day drawdown by Feb 1990
 SAMPLE_START = "1990-02-28"  # first month-end with dvix (VIXCLS starts Jan 1990)
 SAMPLE_END = None            # None = last month whose next-month return is fully known
-THRESHOLDS = (5, 7, 10)      # percent declines defining y5, y7, y10
+THRESHOLDS = (3, 5, 7, 10)   # percent declines defining y3, y5, y7, y10
 MAIN_RESPONSE = "y5"
 SEED = 31011
 
@@ -72,6 +72,8 @@ DATA_DICTIONARY = [
     dict(variable="ret_next", role="response (continuous)", type="continuous", units="decimal return",
          source=_SPX, definition="P(t+1) / P(t) - 1 using month-end closes (return during month t+1).",
          timing="t+1"),
+    dict(variable="y3", role="response (sensitivity)", type="binary (0/1)", units="1 = event",
+         source="derived from ret_next", definition="1 if ret_next <= -0.03, else 0.", timing="t+1"),
     dict(variable="y5", role="response (main)", type="binary (0/1)", units="1 = event",
          source="derived from ret_next", definition="1 if ret_next <= -0.05, else 0.", timing="t+1"),
     dict(variable="y7", role="response (sensitivity)", type="binary (0/1)", units="1 = event",
@@ -87,6 +89,15 @@ DATA_DICTIONARY = [
          source="FRED VIXCLS (CBOE)", definition="VIX close on the last trading day of month t.", timing="t"),
     dict(variable="log_vix", role="predictor (transform)", type="continuous", units="log index points",
          source="derived", definition="Natural log of vix.", timing="t"),
+    dict(variable="vix_avg5", role="predictor (alternative VIX measure)", type="continuous",
+         units="index points", source="FRED VIXCLS",
+         definition="Average VIX close over the last 5 trading days of month t.", timing="t"),
+    dict(variable="vix_max5", role="predictor (alternative VIX measure)", type="continuous",
+         units="index points", source="FRED VIXCLS",
+         definition="Highest VIX close over the last 5 trading days of month t.", timing="t"),
+    dict(variable="log_vix_avg5, log_vix_max5", role="predictor (transform)", type="continuous",
+         units="log index points", source="derived",
+         definition="Natural logs of vix_avg5 and vix_max5.", timing="t"),
     dict(variable="dvix", role="predictor", type="continuous", units="index points",
          source="FRED VIXCLS", definition="vix(t) - vix(t-1), month-end values.", timing="t"),
     dict(variable="slope", role="predictor", type="continuous", units="percentage points",

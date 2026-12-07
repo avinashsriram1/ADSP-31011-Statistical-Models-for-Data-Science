@@ -15,7 +15,8 @@ pip install -r requirements.txt
 python src/01_get_data.py          # downloads raw snapshots (skips if already present; --refresh to force)
 python src/02_build_features.py    # builds monthly.csv, data dictionary, data-quality report
 python src/03_eda.py               # EDA figures, tables, and notes
-python src/04_models_fullsample.py # preliminary full-sample logistic model (M4) and diagnostics
+python src/04_models_fullsample.py # full-sample logistic models M0-M4 and diagnostics
+python src/05_instructor_followups.py  # follow-ups to instructor feedback (see below)
 python src/progress_report_dec4.py # builds report/progress_report_dec4.pdf from the outputs above
 ```
 Then commit `data/`, `figures/`, `tables/`, and `report/`.
@@ -36,7 +37,7 @@ on github.com) and paste in the contents of `ci/final-project-data.yml`. It then
 | `tables/` | Data dictionary, event counts, missingness, alignment checks, EDA tables |
 | `figures/` | EDA figures (`fig01`–`fig07`) and preliminary-model figures (`fig08`–`fig09`) |
 | `report/` | `data_quality.md`, `eda_notes.md`, `m4_notes.md` (auto-generated) and `progress_report_dec4.pdf` |
-| `ci/` | Optional GitHub Actions workflow (see above) |
+| `ci/` | GitHub Actions workflow (runs every numbered script, then the report builders) |
 
 ## Data sources
 * S&P 500 daily closes: Yahoo Finance `^SP500TR` (total return). If unavailable, the script falls
@@ -49,7 +50,10 @@ on github.com) and paste in the contents of `ci/final-project-data.yml`. It then
 - [x] Dec 1–2: data acquisition, monthly dataset, alignment checks, data dictionary
 - [x] Dec 2–3: EDA
 - [x] Dec 3–4: preliminary full-sample logistic model (M4) and progress report (`report/progress_report_dec4.pdf`)
-- [ ] Dec 5–7: candidate models M0–M7, link comparison, lasso and Firth, diagnostics
-- [ ] Dec 7–8: rolling-origin out-of-sample evaluation
-- [ ] Dec 8–9: robustness and sensitivity
-- [ ] Dec 9–12: final report and presentation
+- [x] Instructor feedback follow-ups (`src/05_instructor_followups.py`, summary in `report/followups_notes.md`):
+  5-day VIX measures, outlier capping and influential months, high-VIX months and interactions,
+  consecutive event months, 3% event cutoff
+- [ ] Candidate models M5–M7, link comparison, lasso and Firth, diagnostics
+- [ ] Rolling-origin (time-series) cross-validation
+- [ ] Robustness and sensitivity (3%, 7%, 10% cutoffs; crisis exclusion; subperiods)
+- [ ] Final report and presentation

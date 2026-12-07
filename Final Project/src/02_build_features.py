@@ -78,6 +78,16 @@ def build(close: pd.Series, fred: dict) -> pd.DataFrame:
         m[name] = s.resample(MONTH_END).last().reindex(m.index)
         m[f"{name}_date"] = s.dropna().index.to_series().resample(MONTH_END).last().reindex(m.index)
 
+    # Alternative VIX measures over the last 5 trading days of each month (instructor suggestion)
+    vix_d = fred["VIXCLS"].dropna()
+    vix_d = vix_d[vix_d.index <= cutoff]
+    last5 = vix_d.groupby(vix_d.index.to_period("M")).tail(5)
+    month_end = last5.index.to_period("M").to_timestamp(how="end").normalize()
+    m["vix_avg5"] = last5.groupby(month_end).mean().reindex(m.index)
+    m["vix_max5"] = last5.groupby(month_end).max().reindex(m.index)
+    m["log_vix_avg5"] = np.log(m["vix_avg5"])
+    m["log_vix_max5"] = np.log(m["vix_max5"])
+
     m["dvix"] = m["vix"].diff()
     m["dff_chg"] = m["dff"].diff()
     m["log_vix"] = np.log(m["vix"])
@@ -105,8 +115,8 @@ def main() -> None:
     df = window.dropna(subset=model_vars).copy()
 
     keep = (["ret_curr", "ret_next"] + [f"y{k}" for k in THRESHOLDS] + ["y_up5"]
-            + ["vix", "log_vix", "dvix", "slope", "credit", "dff", "dff_chg",
-               "mom12", "rv", "log_rv", "dd"])
+            + ["vix", "log_vix", "vix_avg5", "vix_max5", "log_vix_avg5", "log_vix_max5",
+               "dvix", "slope", "credit", "dff", "dff_chg", "mom12", "rv", "log_rv", "dd"])
     df[keep].to_csv(MONTHLY_CSV, float_format="%.8g")
 
     # ------------------------------------------------------------------ checks
