@@ -17,6 +17,7 @@ python src/02_build_features.py    # builds monthly.csv, data dictionary, data-q
 python src/03_eda.py               # EDA figures, tables, and notes
 python src/04_models_fullsample.py # full-sample logistic models M0-M4 and diagnostics
 python src/05_instructor_followups.py  # follow-ups to instructor feedback (see below)
+python src/06_models_extended.py   # spline, lasso, Firth, VIX + macro, interaction, links, diagnostics
 python src/progress_report_dec4.py # builds report/progress_report_dec4.pdf from the outputs above
 ```
 Then commit `data/`, `figures/`, `tables/`, and `report/`.
@@ -53,7 +54,8 @@ on github.com) and paste in the contents of `ci/final-project-data.yml`. It then
 - [x] Instructor feedback follow-ups (`src/05_instructor_followups.py`, summary in `report/followups_notes.md`):
   5-day VIX measures, outlier capping and influential months, high-VIX months and interactions,
   consecutive event months, 3% event cutoff
-- [ ] Candidate models M5–M7, link comparison, lasso and Firth, diagnostics
+- [x] Extended models (`src/06_models_extended.py`, summary in `report/models_extended_notes.md`):
+  M5 spline, M6 lasso, M7 Firth, M8 VIX + macro, M9 with VIX x drawdown, link functions, diagnostics
 - [ ] Rolling-origin (time-series) cross-validation
 - [ ] Robustness and sensitivity (3%, 7%, 10% cutoffs; crisis exclusion; subperiods)
 - [ ] Final report and presentation
