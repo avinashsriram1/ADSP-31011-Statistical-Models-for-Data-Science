@@ -9,8 +9,8 @@ Sample: Feb 1990 to Oct 2026, 441 months; returns are total return. Events (y5):
 | quantity | value |
 |---|---|
 | P(event) | 0.08864 |
-| P(event | previous month was an event) | 0.2308 |
-| P(event | previous month was not an event) | 0.07481 |
+| P(event \| previous month was an event) | 0.2308 |
+| P(event \| previous month was not an event) | 0.07481 |
 | n events following an event | 9 |
 | longest run of consecutive events | 3 |
 
