@@ -163,8 +163,8 @@ def df_to_markdown(df: pd.DataFrame, floatfmt: str = "{:.4g}", index: bool = Tru
     def fmt(v):
         if isinstance(v, float):
             return "" if pd.isna(v) else floatfmt.format(v)
-        return str(v)
-    cols = [str(c) for c in d.columns]
+        return str(v).replace("|", "\\|")  # escape pipes so they don't break the table
+    cols = [str(c).replace("|", "\\|") for c in d.columns]
     lines = ["| " + " | ".join(cols) + " |", "|" + "|".join(["---"] * len(cols)) + "|"]
     for row in d.itertuples(index=False):
         lines.append("| " + " | ".join(fmt(v) for v in row) + " |")
