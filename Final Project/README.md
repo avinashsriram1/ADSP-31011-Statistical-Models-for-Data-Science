@@ -19,6 +19,7 @@ python src/04_models_fullsample.py # full-sample logistic models M0-M4 and diagn
 python src/05_instructor_followups.py  # follow-ups to instructor feedback (see below)
 python src/06_models_extended.py   # spline, lasso, Firth, VIX + macro, interaction, links, diagnostics
 python src/07_oos_evaluation.py    # time-series cross-validation of every model (2005 onward)
+python src/08_robustness.py        # robustness of the final model (thresholds, crises, subperiods, direction)
 python src/progress_report_dec4.py # builds report/progress_report_dec4.pdf from the outputs above
 ```
 Then commit `data/`, `figures/`, `tables/`, and `report/`.
@@ -59,5 +60,6 @@ on github.com) and paste in the contents of `ci/final-project-data.yml`. It then
   M5 spline, M6 lasso, M7 Firth, M8 VIX + macro, M9 with VIX x drawdown, link functions, diagnostics
 - [x] Time-series cross-validation (`src/07_oos_evaluation.py`, summary in `report/oos_notes.md`):
   final model = M1 (VIX only); no richer model clearly beats it out of sample
-- [ ] Robustness and sensitivity (3%, 7%, 10% cutoffs; crisis exclusion; subperiods)
+- [x] Robustness (`src/08_robustness.py`, summary in `report/robustness_notes.md`):
+  thresholds, crisis exclusion, subperiods, raw vs log VIX, direction vs volatility
 - [ ] Final report and presentation
