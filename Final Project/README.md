@@ -64,4 +64,4 @@ on github.com) and paste in the contents of `ci/final-project-data.yml`. It then
 - [x] Robustness (`src/08_robustness.py`, summary in `report/robustness_notes.md`):
   thresholds, crisis exclusion, subperiods, raw vs log VIX, direction vs volatility
 - [x] Final report (`src/final_report.py` builds `report/final_report.pdf`)
-- [ ] Presentation
+- [x] Presentation (`presentation/`, see `presentation/README.md`)

@@ -1,0 +1,48 @@
+"""Export the numbers the slides chart (presentation/data.json) from the repo's tables.
+
+Run from the Final Project folder after the numbered scripts:  python presentation/prepare_data.py
+"""
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+
+ROOT = Path(__file__).resolve().parents[1]
+T = ROOT / "tables"
+d = pd.read_csv(ROOT / "data/processed/monthly.csv", index_col=0, parse_dates=True)
+full = pd.read_csv(ROOT / "data/processed/monthly_full.csv", index_col=0, parse_dates=True)
+
+# live call: latest month-end VIX (its next month has not happened yet)
+last = full["vix"].dropna().index.max()
+v = float(full.loc[last, "vix"])
+out = {"vix_now": v, "vix_date": last.strftime("%b %d, %Y")}
+for name, col in [("drop", "y5"), ("rally", "y_up5")]:
+    f = sm.GLM(d[col].astype(int), sm.add_constant(d[["log_vix"]]), family=sm.families.Binomial()).fit()
+    pr = f.get_prediction(np.array([[1, np.log(v)]])).summary_frame()
+    out[name] = dict(p=float(pr["mean"].iloc[0]), lo=float(pr["mean_ci_lower"].iloc[0]),
+                     hi=float(pr["mean_ci_upper"].iloc[0]), base=float(d[col].mean()))
+
+oos = pd.read_csv(T / "oos_predictions.csv", index_col=0, parse_dates=True)
+out["oos"] = dict(dates=[x.strftime("%b %Y") for x in oos.index], m1=oos["M1"].round(4).tolist(),
+                  m0=oos["M0"].round(4).tolist(),
+                  events=[round(p, 4) if y == 1 else None for p, y in zip(oos["M1"], oos["y5"])])
+o = pd.read_csv(T / "oos_model_comparison.csv", index_col=0)
+short = {"M1": "VIX only", "M6": "Lasso (8 indicators)", "M7": "Firth, all seven", "M8": "VIX + macro",
+         "M4": "All seven", "M10": "VIX + macro + |VIX change|", "M2": "Macro only",
+         "M9": "VIX + macro + interaction", "M5": "Curved VIX + others"}
+r = o.drop(index="M0").sort_values("BSS")
+out["bss"] = dict(labels=[short[m] for m in r.index], values=[round(float(x), 3) for x in r.BSS],
+                  models=list(r.index))
+pr = pd.read_csv(T / "final_model_probabilities.csv")
+out["probs"] = dict(vix=pr.vix.tolist(), p=[round(x, 4) for x in pr.p])
+g = d.groupby(pd.qcut(d.vix, 8), observed=True).agg(lo=("vix", "min"), hi=("vix", "max"),
+                                                    drop=("y5", "mean"), rally=("y_up5", "mean"))
+out["groups"] = dict(labels=[f"{a:.0f}\u2013{c:.0f}" for a, c in zip(g.lo, g.hi)],
+                     drop=[round(x, 4) for x in g["drop"]], rally=[round(x, 4) for x in g["rally"]])
+blk = pd.read_csv(T / "event_rate_by_block.csv")
+out["blocks"] = dict(labels=blk.block.str.replace("-", "\u2013").tolist(), events=blk.events_y5.tolist(),
+                     months=blk.months.tolist())
+(Path(__file__).parent / "data.json").write_text(json.dumps(out))
+print(f"wrote data.json (live call uses VIX {v:.2f} on {out['vix_date']})")
