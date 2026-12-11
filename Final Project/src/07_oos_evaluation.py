@@ -278,21 +278,29 @@ def main() -> None:
     hit.to_csv(TABLES / "oos_top20pct_capture.csv", float_format=FMT)
 
     # ------------------------------------------------------------ figures
-    # fig16: OOS predicted probability over time for the final model vs. the baseline
-    fig, ax = plt.subplots(figsize=(11, 4))
-    for a, b in NBER_RECESSIONS:
-        if pd.Timestamp(b) >= P.index.min():
-            ax.axvspan(max(pd.Timestamp(a), P.index.min()), pd.Timestamp(b), color="grey", alpha=0.15, lw=0)
+    # fig16: OOS predicted probability over time (top) and what the market actually did (bottom)
+    fig, (ax, ax2) = plt.subplots(2, 1, figsize=(11, 5.6), sharex=True, gridspec_kw={"height_ratios": [1.6, 1]})
+    for axx in (ax, ax2):
+        for a, b in NBER_RECESSIONS:
+            if pd.Timestamp(b) >= P.index.min():
+                axx.axvspan(max(pd.Timestamp(a), P.index.min()), pd.Timestamp(b), color="grey", alpha=0.15, lw=0)
     ax.plot(P.index, P[final], color=ACCENT, lw=1.2, label=f"{final}: {MODELS[final][0]}")
     if final != "M1":
         ax.plot(P.index, P["M1"], color=UP_C, lw=0.9, alpha=0.8, label="M1: VIX only")
-    ax.plot(P.index, P["M0"], color=BASE_C, lw=1, ls="--", label="M0: historical rate")
+    ax.plot(P.index, P["M0"], color=BASE_C, lw=1, ls="--", label="Historical rate")
     evm = P.index[yt == 1]
-    ax.scatter(evm, P.loc[evm, final], color=EVENT_C, s=22, zorder=4, label="Month followed by a 5%+ drop")
+    ax.scatter(evm, P.loc[evm, final], color=EVENT_C, s=22, zorder=4, label="Event month")
     ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0))
-    ax.set_ylabel("Predicted chance of a 5%+ drop next month")
-    ax.set_title("Out-of-sample predictions, 2005 onward (each year predicted by a model trained only on earlier data)")
-    ax.legend(frameon=False, fontsize=8, loc="upper left")
+    ax.set_ylabel("Predicted chance\nof a 5%+ drop")
+    ax.set_title("Out-of-sample predictions, 2005 onward (each year predicted using only earlier data)")
+    ax.legend(frameon=False, fontsize=8, loc="upper right", ncol=3)
+    rn = P["ret_next"]
+    bar_c = np.select([rn <= -0.05, rn >= 0.05], [EVENT_C, "#1e8e5a"], "#c8cdd3")
+    ax2.bar(P.index, rn, width=25, color=bar_c)
+    ax2.axhline(0, color="black", lw=0.6)
+    ax2.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0))
+    ax2.set_ylabel("Actual return\nnext month")
+    ax2.set_title("What the market actually did (red: fell 5%+, green: rose 5%+)", fontsize=10)
     save(fig, "fig16_oos_predictions_over_time.png")
 
     # fig17: ROC and calibration
