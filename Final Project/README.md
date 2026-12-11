@@ -49,19 +49,3 @@ on github.com) and paste in the contents of `ci/final-project-data.yml`. It then
 * FRED: `VIXCLS` (VIX), `T10Y2Y` (10y–2y slope), `BAA10Y` (Baa–10y credit spread),
   `DFF` (daily effective fed funds rate; used instead of monthly `FEDFUNDS` so the
   month-end value is unambiguously known at t).
-
-## Status
-- [x] Dec 1–2: data acquisition, monthly dataset, alignment checks, data dictionary
-- [x] Dec 2–3: EDA
-- [x] Dec 3–4: preliminary full-sample logistic model (M4) and progress report (`report/progress_report_dec4.pdf`)
-- [x] Instructor feedback follow-ups (`src/05_instructor_followups.py`, summary in `report/followups_notes.md`):
-  5-day VIX measures, outlier capping and influential months, high-VIX months and interactions,
-  consecutive event months, 3% event cutoff
-- [x] Extended models (`src/06_models_extended.py`, summary in `report/models_extended_notes.md`):
-  M5 spline, M6 lasso, M7 Firth, M8 VIX + macro, M9 with VIX x drawdown, link functions, diagnostics
-- [x] Time-series cross-validation (`src/07_oos_evaluation.py`, summary in `report/oos_notes.md`):
-  final model = M1 (VIX only); no richer model clearly beats it out of sample
-- [x] Robustness (`src/08_robustness.py`, summary in `report/robustness_notes.md`):
-  thresholds, crisis exclusion, subperiods, raw vs log VIX, direction vs volatility
-- [x] Final report (`src/final_report.py` builds `report/final_report.pdf`)
-- [x] Presentation (`presentation/`, see `presentation/README.md`)
