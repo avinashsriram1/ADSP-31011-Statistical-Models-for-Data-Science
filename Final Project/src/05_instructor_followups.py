@@ -12,7 +12,7 @@
 All fits are full-sample logistic regressions (in-sample). Out-of-sample evaluation follows
 in a later script.
 
-Outputs: tables/fu*_*.csv, figures/fig10-fig12, report/followups_notes.md
+Outputs: tables/fu*_*.csv, figures/fig10-fig12 and fig21, report/followups_notes.md
 
 Usage:  python src/05_instructor_followups.py
 """
@@ -21,6 +21,7 @@ from __future__ import annotations
 import warnings
 
 import matplotlib
+import matplotlib.dates
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -37,6 +38,7 @@ plt.rcParams.update({"figure.dpi": 110, "savefig.dpi": 150, "axes.spines.top": F
                      "axes.spines.right": False, "axes.grid": True, "grid.alpha": 0.3,
                      "font.size": 10})
 EVENT_C, UP_C, BASE_C, ACCENT = "#c0392b", "#2e86c1", "#95a5a6", "#2c3e50"
+PURPLE = "#7d3c98"
 FMT = "%.6g"
 
 MODELS = {
@@ -117,6 +119,19 @@ def vix_measures(df, y, yup):
                          OR_sd_vix=or_rows(f, df[cols], "")[0]["OR_sd"], p_vix=f.pvalues[v]))
     inm4 = pd.DataFrame(rows)
     one.to_csv(TABLES / "fu1_vix_measures_single.csv", index=False, float_format=FMT)
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.4), sharey=True)
+    for ax, (a, b, ttl) in zip(axes, [("2007-06", "2009-12", "Financial crisis"), ("2019-09", "2021-03", "COVID")]):
+        w = df.loc[a:b]
+        ax.plot(w.index, w["vix_max5"], color=EVENT_C, lw=1.2, label="max of last 5 trading days")
+        ax.plot(w.index, w["vix"], color=ACCENT, lw=1.8, label="month-end close (used)")
+        ax.plot(w.index, w["vix_avg5"], color=UP_C, lw=1.2, ls="--", label="average of last 5 trading days")
+        ax.set_title(ttl)
+        ax.xaxis.set_major_locator(matplotlib.dates.MonthLocator(bymonth=[1, 7]))
+        ax.xaxis.set_major_formatter(matplotlib.dates.DateFormatter("%b %Y"))
+        ax.tick_params(axis="x", labelsize=8)
+    axes[0].set_ylabel("VIX")
+    axes[0].legend(frameon=False, fontsize=8, loc="upper left")
+    save(fig, "fig21_vix_measures.png")
     inm4.to_csv(TABLES / "fu1_vix_measures_in_m4.csv", index=False, float_format=FMT)
     corr = df[["vix", "vix_avg5", "vix_max5"]].corr()
     return one, inm4, corr
@@ -155,6 +170,20 @@ def capping(df, y):
     fits = pd.DataFrame(fit_rows)
     ors = pd.DataFrame(ors).drop(columns="spec")
     fits.to_csv(TABLES / "fu2_models_raw_vs_capped.csv", index=False, float_format=FMT)
+
+    # sensitivity to the capping level: none, 1st/99th (main choice), and a stricter 5th/95th
+    lvl_rows = []
+    for tag, lo, hi in [("none", 0.0, 1.0), ("1st/99th", 0.01, 0.99), ("5th/95th", 0.05, 0.95)]:
+        cp = pd.DataFrame({v: (df[v] if tag == "none" else winsorize(df[v], lo, hi)[0]) for v in CORE}, index=df.index)
+        f1 = fit(y, cp[["log_vix"]])
+        f4 = fit(y, cp[MODELS["M4"]])
+        ci1 = f1.conf_int().loc["log_vix"]
+        lvl_rows.append(dict(capping=tag, months_capped_per_tail=int(round(lo * len(df))),
+                             M1_OR_doubling=np.exp(f1.params["log_vix"] * np.log(2)),
+                             M1_lo=np.exp(ci1[0] * np.log(2)), M1_hi=np.exp(ci1[1] * np.log(2)),
+                             M1_AIC=f1.aic, M4_AIC=f4.aic,
+                             max_corr_change=float((cp[CORE].corr() - df[CORE].corr()).abs().max().max())))
+    pd.DataFrame(lvl_rows).to_csv(TABLES / "fu2_capping_levels.csv", index=False, float_format=FMT)
     ors.to_csv(TABLES / "fu2_odds_ratios_raw_vs_capped.csv", index=False, float_format=FMT)
 
     # most influential months in M4 (Cook's distance) and refit without them
@@ -222,10 +251,12 @@ def high_vix(df, y):
     comp.to_csv(TABLES / "fu3_high_vix_drop_vs_no_drop.csv", float_format=FMT)
     counts = hv["outcome"].value_counts()
 
-    # figure: VIX at t vs next-month return
+    # figure: VIX at t vs next-month return; high-VIX months NOT followed by a drop in purple
     fig, ax = plt.subplots(figsize=(7.5, 4.3))
-    cols = np.select([df["y5"] == 1, df["y_up5"] == 1], [EVENT_C, UP_C], BASE_C)
-    ax.scatter(df["vix"], df["ret_next"], c=cols, s=14, alpha=0.8)
+    high = df["vix"] >= cut
+    cols = np.select([high & (df["y5"] == 1), high & (df["y5"] == 0), df["y5"] == 1],
+                     [EVENT_C, PURPLE, "#e8a39b"], "#c8cdd3")
+    ax.scatter(df["vix"], df["ret_next"], c=cols, s=np.where(high, 22, 12), alpha=0.9, zorder=3)
     ax.axvline(cut, color=ACCENT, ls="--", lw=1)
     ax.axhline(-0.05, color=EVENT_C, lw=0.8, ls=":")
     ax.axhline(0.05, color=UP_C, lw=0.8, ls=":")
@@ -237,9 +268,10 @@ def high_vix(df, y):
             color=ACCENT, va="bottom")
     ax.set_xlabel("VIX at the end of month t (log scale)")
     ax.set_ylabel("S&P 500 return in month t+1")
-    ax.set_title("High VIX comes before big moves in both directions")
-    for c, lab in [(EVENT_C, "drop >= 5%"), (UP_C, "rally >= 5%"), (BASE_C, "in between")]:
-        ax.scatter([], [], c=c, s=14, label=lab)
+    ax.set_title("Most high-VIX months were NOT followed by a drop")
+    for c, lab in [(PURPLE, "high VIX, no 5%+ drop next month"), (EVENT_C, "high VIX, 5%+ drop next month"),
+                   ("#e8a39b", "lower VIX, 5%+ drop next month"), ("#c8cdd3", "all other months")]:
+        ax.scatter([], [], c=c, s=18, label=lab)
     ax.legend(frameon=False, fontsize=8, loc="lower left")
     save(fig, "fig11_vix_vs_next_return.png")
 
