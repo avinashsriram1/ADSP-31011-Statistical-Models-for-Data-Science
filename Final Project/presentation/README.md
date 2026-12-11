@@ -1,6 +1,6 @@
 # Final presentation
 
-`final_presentation.pptx` (10 slides, about 12 minutes with speaker notes) is built from the
+`final_presentation.pptx` (15 slides, one idea each, about 12 minutes with speaker notes) is built from the
 repo's own tables, so every number matches the report.
 
 ```bash
@@ -16,6 +16,6 @@ python add_transitions.py final_presentation.pptx   # Morph transitions (Fade fa
   automatic Fade fallback in older versions. Shapes named with a `!!` prefix (the red orb, its icon,
   and the section tag) are matched across slides, so they glide and resize instead of cutting.
 * **Live call slide:** uses the latest month-end VIX in the data to predict the following month.
-  If the data are refreshed, rerun the three steps above and update the slide 8 speaker notes.
+  If the data are refreshed, rerun the three steps above and update the slide 13 speaker notes.
 * **Theme colors:** `build_deck.js` applies them with an optional `apply_theme.js` helper; without
   it the deck still builds, using Office's stock palette.

@@ -44,5 +44,19 @@ out["groups"] = dict(labels=[f"{a:.0f}\u2013{c:.0f}" for a, c in zip(g.lo, g.hi)
 blk = pd.read_csv(T / "event_rate_by_block.csv")
 out["blocks"] = dict(labels=blk.block.str.replace("-", "\u2013").tolist(), events=blk.events_y5.tolist(),
                      months=blk.months.tolist())
+# story slides: market level over time, every month as event / no event, and the in-sample
+# vs. out-of-sample comparison for the same four models
+out["market"] = dict(dates=[x.strftime("%b %Y") for x in d.index], level=d.index.map(
+    lambda t: float(full.loc[t, "close"])).tolist())
+out["waffle"] = d["y5"].astype(int).tolist()
+m04 = pd.read_csv(T / "models_m0_m4_fit.csv", index_col=0)
+m6 = pd.read_csv(T / "m6_model_comparison.csv", index_col=0)
+ins = {"M1": m04.loc["M1", "AUC_in_sample"], "M8": m6.loc["M8", "AUC_in_sample"],
+       "M4": m04.loc["M4", "AUC_in_sample"], "M9": m6.loc["M9", "AUC_in_sample"]}
+out["flip"] = dict(labels=["VIX alone", "VIX + macro", "All seven", "VIX + macro + interaction"],
+                   models=list(ins), in_sample=[round(float(v), 3) for v in ins.values()],
+                   out_of_sample=[round(float(o.loc[m, "AUC"]), 3) for m in ins])
+med = d.groupby("y5")["vix"].median()
+out["vix_median"] = dict(before_drop=float(med.loc[1]), other=float(med.loc[0]))
 (Path(__file__).parent / "data.json").write_text(json.dumps(out))
 print(f"wrote data.json (live call uses VIX {v:.2f} on {out['vix_date']})")
