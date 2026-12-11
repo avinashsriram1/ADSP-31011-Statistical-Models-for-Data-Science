@@ -122,10 +122,12 @@ async function icon(Comp, color = "FFFFFF", size = 256) {
   sub(s, "What $10,000 invested in the S&P 500 in 1990 grew to (dividends reinvested)");
   const g0 = D.market.level[0];
   const growth = D.market.level.map((v) => Math.round(10000 * v / g0));
-  const gLabels = D.market.dates.map((d) => { const [m, y] = d.split(" "); return m === "Jan" && Number(y) % 5 === 0 ? y : ""; });
+  // every month carries its year as the label; PowerPoint shows every 60th one (one per 5 years),
+  // so each label gets five years of width instead of wrapping digit by digit
+  const gLabels = D.market.dates.map((d) => d.split(" ")[1]);
   s.addChart(pres.charts.AREA, [{ name: "Value of $10,000", labels: gLabels, values: growth }], {
     ...chartBase, x: M - 0.1, y: 1.85, w: 8.35, h: 4.5, chartColors: [X.dk2], chartColorsOpacity: 85,
-    catAxisLabelFrequency: 1, catAxisLabelRotate: 0, catAxisLabelFontSize: 13, valAxisLabelFormatCode: "$#,##0",
+    catAxisLabelFrequency: 60, catAxisLabelRotate: 0, catAxisLabelFontSize: 13, valAxisLabelFormatCode: "$#,##0",
     valAxisMaxVal: 500000, valAxisMajorUnit: 100000, objectName: "growth" });
   txt(s, `$${Math.round(growth[growth.length - 1] / 1000)}K`, { x: 7.0, y: 1.95, w: 1.3, h: 0.45, fontSize: 18, bold: true,
     color: C.accent3, align: "right", objectName: "growthEnd" });
@@ -163,32 +165,37 @@ async function icon(Comp, color = "FFFFFF", size = 256) {
   const gx = M + 0.5, gy = 1.95, cw = (W - 2 * M - 0.55) / years.length, ch = 0.255, pad = 0.025;
   const mon = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
   mon.forEach((m, i) => txt(s, m, { x: M + 0.1, y: gy + i * ch, w: 0.3, h: ch, fontSize: 10, color: C.accent6, valign: "middle" }));
-  const col = (r) => (r < 0 ? "EBD9D5" : r < 0.05 ? "D9E8DF" : X.accent2);
-  let k = 0;
+  const col = (r) => (r < 0 ? "EBD9D5" : "D9E8DF");  // big moves are revealed by click
   D.heat.forEach((h) => {
     const cx = gx + years.indexOf(h.y) * cw, cy = gy + (h.m - 1) * ch;
     s.addShape(pres.shapes.RECTANGLE, { x: cx + pad, y: cy + pad, w: cw - 2 * pad, h: ch - 2 * pad, fill: { color: col(h.r) }, line: { type: "none" } });
   });
-  const drops = [];
+  const cell = (h) => ({ x: gx + years.indexOf(h.y) * cw + pad, y: gy + (h.m - 1) * ch + pad, w: cw - 2 * pad, h: ch - 2 * pad });
+  const drops = [], rallies = [];
   D.heat.forEach((h) => {
-    if (h.r > -0.05) return;
-    const cx = gx + years.indexOf(h.y) * cw, cy = gy + (h.m - 1) * ch, nm = `drop${k++}`;
-    drops.push(nm);
-    s.addShape(pres.shapes.RECTANGLE, { x: cx + pad, y: cy + pad, w: cw - 2 * pad, h: ch - 2 * pad, fill: { color: X.accent1 },
-      line: { type: "none" }, objectName: nm });
+    if (h.r > -0.05 && h.r < 0.05) return;
+    const big = h.r <= -0.05, nm = big ? `drop${drops.length}` : `rally${rallies.length}`;
+    (big ? drops : rallies).push(nm);
+    s.addShape(pres.shapes.RECTANGLE, { ...cell(h), fill: { color: big ? X.accent1 : X.accent2 }, line: { type: "none" }, objectName: nm });
   });
+  const worstCell = D.heat.find((h) => h.r === Math.min(...D.heat.map((q) => q.r)));
+  s.addShape(pres.shapes.RECTANGLE, { ...cell(worstCell), fill: { color: X.accent3 }, line: { color: X.dk1, width: 1.25 }, objectName: "worst" });
+  const runCells = D.heat.filter((h) => h.y === 2008 && h.m >= 9 && h.m <= 11);
+  const r0 = cell(runCells[0]);
+  s.addShape(pres.shapes.RECTANGLE, { x: r0.x - 0.045, y: r0.y - 0.045, w: r0.w + 0.09, h: 3 * ch - 2 * pad + 0.09,
+    fill: { color: "FFFFFF", transparency: 100 }, line: { color: X.dk1, width: 2.25 }, objectName: "run" });
   years.forEach((y, i) => { if (y % 5 === 0) txt(s, String(y), { x: gx + i * cw - 0.3, y: gy + 12 * ch + 0.04, w: cw + 0.6, h: 0.3,
     fontSize: 11, color: C.accent6, align: "center" }); });
   const legend = [[X.accent1, "fell 5% or more"], ["EBD9D5", "fell less than 5%"], ["D9E8DF", "rose less than 5%"], [X.accent2, "rose 5% or more"]];
   legend.forEach(([c, t], i) => {
     const lx = gx + i * 2.4;
-    s.addShape(pres.shapes.RECTANGLE, { x: lx, y: 5.5, w: 0.22, h: 0.22, fill: { color: c }, line: { type: "none" } });
-    txt(s, t, { x: lx + 0.32, y: 5.45, w: 2.0, h: 0.32, fontSize: 12, color: C.text2 });
+    s.addShape(pres.shapes.RECTANGLE, { x: lx, y: 5.5, w: 0.22, h: 0.22, fill: { color: c }, line: { type: "none" }, objectName: `leg${i}_s` });
+    txt(s, t, { x: lx + 0.32, y: 5.45, w: 2.0, h: 0.32, fontSize: 12, color: C.text2, objectName: `leg${i}_t` });
   });
   const hs = D.heat_stats;
   const stats = [[`${hs.n_drop}`, "drops of 5%+, about 1 month in 11", C.accent1],
                  [`${hs.n_rally}`, "rallies of 5%+, almost twice as many", C.accent2],
-                 [`−${(100 * -hs.worst.r).toFixed(1)}%`, `worst month: ${hs.worst.month}`, C.accent1],
+                 [`−${(100 * -hs.worst.r).toFixed(1)}%`, `worst month: ${hs.worst.month}`, C.accent3],
                  [`${hs.longest_run} in a row`, "longest run of big drops (2008)", C.text1]];
   stats.forEach(([n, t, c], i) => {
     const sx = M + i * 3.07, nm = `hstat${i}`;
@@ -196,17 +203,20 @@ async function icon(Comp, color = "FFFFFF", size = 256) {
     txt(s, n, { x: sx + 0.2, y: 6.0, w: 2.6, h: 0.5, fontSize: 24, bold: true, fontFace: THEME.headFontFace, color: c, objectName: nm + "_n" });
     txt(s, t, { x: sx + 0.2, y: 6.5, w: 2.65, h: 0.35, fontSize: 12, color: C.accent6, objectName: nm + "_t" });
   });
+  const statIn = (i, delay = 400) => ["", "_n", "_t"].map((sfx) => ({ name: `hstat${i}${sfx}`, effect: "fade", dur: 500, delay }));
+  const legIn = (i) => ["_s", "_t"].map((sfx) => ({ name: `leg${i}${sfx}`, effect: "fade", dur: 500 }));
   anim(3, [
-    { trigger: "click", items: [...drops.map((n) => ({ name: n, effect: "fade", dur: 700 })),
-      ...["", "_n", "_t"].map((sfx) => ({ name: "hstat0" + sfx, effect: "fade", dur: 500, delay: 400 }))] },
-    { trigger: "click", items: [1, 2, 3].flatMap((i) => ["", "_n", "_t"].map((sfx) => ({ name: `hstat${i}${sfx}`, effect: "fade", dur: 500, delay: (i - 1) * 350 }))) },
+    { trigger: "click", items: [...drops.map((n) => ({ name: n, effect: "fade", dur: 700 })), ...legIn(0), ...statIn(0)] },
+    { trigger: "click", items: [...rallies.map((n) => ({ name: n, effect: "fade", dur: 700 })), ...legIn(3), ...statIn(1)] },
+    { trigger: "click", items: [{ name: "worst", effect: "fade", dur: 600 }, ...statIn(2, 300)] },
+    { trigger: "click", items: [{ name: "run", effect: "fade", dur: 600 }, ...statIn(3, 300)] },
   ]);
   notes("[1:05 to 1:55] So how often does a big drop actually happen? Here is every month since 1990: each column is a " +
     "year, each row a month, green when the market rose and pink when it fell. [click] These red squares are the months " +
     "when it fell 5% or more: 39 of them, about one month in eleven. And notice they aren't scattered randomly; they bunch " +
-    "up, around 2001 and 2002, 2008, and 2022. [click] A few other things stand out. Big rallies are actually more common " +
-    "than big drops: 66 of them. The worst month was October 2008, down almost 17%. And in 2008, there were three big drops " +
-    "in a row.");
+    "up, around 2001 and 2002, 2008, and 2022. [click] Here's something people often miss: big rallies are actually more " +
+    "common than big drops, 66 of them. [click] The worst month was October 2008, down almost 17%. [click] And it came in " +
+    "the middle of three big drops in a row, September through November 2008.");
 
   // ================================================================ 4. the question (focus)
   s = pres.addSlide({ masterName: "FOCUS", sectionTitle: "The question" });
@@ -221,7 +231,7 @@ async function icon(Comp, color = "FFFFFF", size = 256) {
   // ================================================================ 5. the data (split)
   pres.addSection({ title: "The data" });
   s = pres.addSlide({ masterName: "SPLIT", sectionTitle: "The data" });
-  s.addText("To answer it, I built 36 years of monthly data", { placeholder: "title" });
+  s.addText("I used 36 years of monthly data", { placeholder: "title" });
   await splitHeader(s, "The data", fa.FaDatabase);
   txt(s, "Free and public  ·  441 months  ·  1990 to 2026", { x: M, y: 4.0, w: PANEL - 1.0, h: 0.8, fontSize: 16, color: C.background2 });
   const srcs = [["Yahoo Finance", "S&P 500 with dividends reinvested", fa.FaChartLine], ["FRED", "St. Louis Fed: VIX, interest rates, credit spreads", fa.FaUniversity]];
@@ -300,7 +310,7 @@ async function icon(Comp, color = "FFFFFF", size = 256) {
   // ================================================================ 7. EDA: clustering (split)
   pres.addSection({ title: "Exploring the data" });
   s = pres.addSlide({ masterName: "SPLIT", sectionTitle: "Exploring the data" });
-  s.addText("EDA: are big drops spread evenly over time?", { placeholder: "title" });
+  s.addText("EDA: Are big drops spread evenly over time?", { placeholder: "title" });
   await splitHeader(s, "Exploring the data", fa.FaSearch);
   txt(s, "Before fitting any model, I explored the data to decide how to model it.", { x: M, y: 3.85, w: PANEL - 1.0, h: 1.0,
     fontSize: 16, color: C.background2 });
@@ -332,7 +342,7 @@ async function icon(Comp, color = "FFFFFF", size = 256) {
 
   // ================================================================ 8. EDA: do signs differ (ivory)
   s = pres.addSlide({ masterName: "IVORY", sectionTitle: "Exploring the data" });
-  s.addText("EDA: do warning signs change before a drop?", { placeholder: "title" });
+  s.addText("EDA: Do warning signs change before a drop?", { placeholder: "title" });
   await lightHeader(s, "EDA", fa.FaSearch);
   sub(s, "Median value at the end of the month: right before a big-drop month vs. all other months");
   const e = D.eda;
