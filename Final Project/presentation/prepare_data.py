@@ -58,5 +58,45 @@ out["flip"] = dict(labels=["VIX alone", "VIX + macro", "All seven", "VIX + macro
                    out_of_sample=[round(float(o.loc[m, "AUC"]), 3) for m in ins])
 med = d.groupby("y5")["vix"].median()
 out["vix_median"] = dict(before_drop=float(med.loc[1]), other=float(med.loc[0]))
+# slide 2: growth of $10,000 (year-end values) and how deep each crash went (daily data)
+man = json.loads((ROOT / "data/raw/manifest.json").read_text())
+daily = pd.read_csv(ROOT / "data/raw" / man["sp500"]["file"], index_col=0, parse_dates=True).iloc[:, 0]
+start = float(full.loc[d.index.min(), "close"])
+ye = full["close"].loc[d.index.min():d.index.max() + pd.offsets.MonthEnd(1)].groupby(lambda t: t.year).last()
+out["growth"] = dict(years=[int(y) for y in ye.index], value=[round(10000 * v / start) for v in ye.values])
+crises = []
+for name, a, b in [("Dot-com bust", "2000-01-01", "2003-06-30"), ("Financial crisis", "2007-06-01", "2009-12-31"),
+                   ("COVID crash", "2020-01-01", "2020-12-31")]:
+    w = daily.loc[a:b]
+    peak = w.loc[:w.idxmin()].idxmax()
+    crises.append(dict(name=name, peak=peak.strftime("%b %Y"), trough=w.idxmin().strftime("%b %Y"),
+                       drop=float(w.min() / w.loc[peak] - 1),
+                       months=int(round((w.idxmin() - peak).days / 30.44))))
+out["crises"] = crises
+# slide 3: every month's own return, by calendar month (Mar 1990 to the last complete month)
+r = d["ret_next"]
+heat = [dict(y=(t + pd.offsets.MonthEnd(1)).year, m=(t + pd.offsets.MonthEnd(1)).month, r=round(float(x), 4))
+        for t, x in r.items()]
+out["heat"] = heat
+runs, cur = [], 0
+for x in r.values:
+    cur = cur + 1 if x <= -0.05 else 0
+    runs.append(cur)
+worst_t, best_t = r.idxmin(), r.idxmax()
+out["heat_stats"] = dict(n_drop=int((r <= -0.05).sum()), n_rally=int((r >= 0.05).sum()), n=len(r),
+                         worst=dict(month=(worst_t + pd.offsets.MonthEnd(1)).strftime("%b %Y"), r=float(r.min())),
+                         best=dict(month=(best_t + pd.offsets.MonthEnd(1)).strftime("%b %Y"), r=float(r.max())),
+                         longest_run=int(max(runs)))
+# slide 8: median of each indicator right before a drop vs. in all other months
+g = d.groupby("y5")[["vix", "credit", "dd", "mom12", "slope"]].median()
+out["eda"] = {k: dict(other=float(g.loc[0, k]), before=float(g.loc[1, k])) for k in g.columns}
+out["eda"]["corr_vix_rv"] = float(d["log_vix"].corr(d["log_rv"]))
+blk2 = pd.read_csv(T / "event_clustering.csv", index_col=0)["value"]
+out["eda"]["p_after"] = float(blk2.loc["P(event | previous month was an event)"])
+out["eda"]["p_else"] = float(blk2.loc["P(event | previous month was not an event)"])
+# slide 11: out-of-sample summary
+out["oos_sum"] = dict(n=int(len(oos)), events=int(oos["y5"].sum()),
+                      first_train_events=int(d.loc[:"2004-12-31", "y5"].sum()),
+                      bss={m: round(float(o.loc[m, "BSS"]), 3) for m in ["M1", "M8", "M4", "M9"]})
 (Path(__file__).parent / "data.json").write_text(json.dumps(out))
-print(f"wrote data.json (live call uses VIX {v:.2f} on {out['vix_date']})")
+print(f"wrote data.json (live call uses VIX {out['vix_now']:.2f} on {out['vix_date']})")
