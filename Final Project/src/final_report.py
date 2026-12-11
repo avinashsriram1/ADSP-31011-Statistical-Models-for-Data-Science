@@ -182,6 +182,7 @@ def load():
     r["fu1"] = rd("fu1_vix_measures_single.csv")
     r["fu2pairs"] = rd("fu2_correlations_raw_vs_capped.csv")
     r["fu2fits"] = rd("fu2_models_raw_vs_capped.csv")
+    r["fu2levels"] = rd("fu2_capping_levels.csv")
     r["fu3ep"] = rd("fu3_high_vix_episodes.csv")
     r["fu3comp"] = rd("fu3_high_vix_drop_vs_no_drop.csv", index_col=0)
     r["fu3months"] = rd("fu3_high_vix_months.csv")
@@ -240,11 +241,11 @@ def sec_intro():
           "indicators actually carry information about next month's downside risk, how much, and "
           "whether that information holds up on data a model hasn't seen."),
         *bullets([
-            f"<b>RQ1 (association).</b> Which end-of-month indicators are linked to the chance of a "
+            f"<b>Association.</b> Which end-of-month indicators are linked to the chance of a "
             f"{LE} {MINUS}5% S&amp;P 500 total return the following month, and how strong are those links?",
-            "<b>RQ2 (prediction).</b> Can a model built on these indicators forecast those drops better "
+            "<b>Prediction.</b> Can a model built on these indicators forecast those drops better "
             "than the historical frequency, on years it wasn't trained on?",
-            f"<b>RQ3 (robustness).</b> Do the answers hold at other thresholds ({MINUS}3%, {MINUS}7%, "
+            f"<b>Robustness.</b> Do the answers hold at other thresholds ({MINUS}3%, {MINUS}7%, "
             f"{MINUS}10%), without the 2008 and 2020 crises, and across time periods? And do the same "
             f"indicators predict big <i>up</i> months, which would mean they measure volatility rather "
             f"than direction?",
@@ -311,10 +312,10 @@ def sec_data(r):
     return [
         P("2. Data", "h1"),
         P("2.1 Where the data comes from", "h2"),
-        P("Everything is free and public. The S&amp;P 500 comes from <b>Yahoo Finance</b>; I use the "
+        P("The S&amp;P 500 comes from <b>Yahoo Finance</b>; I use the "
           f"<i>Total Return</i> version ({code('^SP500TR')}), which reinvests dividends and so reflects what "
           "an investor actually earned. Everything else comes from <b>FRED</b> (Federal Reserve Economic "
-          "Data), a free database run by the Federal Reserve Bank of St. Louis that republishes each "
+          "Data), a database run by the Federal Reserve Bank of St. Louis that republishes each "
           "series from its original source."),
         ktable(src, widths=[1.95 * inch, 1.55 * inch, 1.45 * inch, TEXT_W - 4.95 * inch]),
         Spacer(1, 6),
@@ -398,15 +399,6 @@ def sec_eda(r):
           f"momentum, and Fed rate cuts. The yield curve shows nothing on its own at a one-month horizon. "
           f"Several predictors also overlap heavily: log(VIX) and log(realized volatility) correlate at "
           f"{corr.loc['log_vix', 'log_rv']:.2f}, and momentum and drawdown at {corr.loc['mom12', 'dd']:.2f}."),
-        P("3.3 What I needed to keep in mind before modeling", "h2"),
-        *bullets([
-            "Use log scales for VIX and realized volatility, and don't put overlapping predictors in the "
-            "same model (I dropped realized volatility from the hand-built models and let the lasso choose).",
-            "Months aren't independent, so use HAC standard errors and check residual autocorrelation.",
-            f"Events are rare (about {ev['EPV_parsimonious_7']:.1f} per predictor), so favor small models "
-            f"and judge every model on data it hasn't seen.",
-            "Check whether each indicator predicts direction or just the size of the move.",
-        ]),
     ]
 
 
@@ -437,8 +429,8 @@ def sec_methods():
           f"unit (or one standard deviation) with the others held fixed."),
         ktable(cand, widths=[0.6 * inch, 2.45 * inch, TEXT_W - 3.05 * inch],
                lead=[P("4.1 Candidate models", "h2"),
-                     P("I built up from the simplest model. M8 to M10 were added after the first round "
-                       "of results and the instructor's feedback.")]),
+                     P("I built up from the simplest model. After the midpoint progress report, the "
+                       "instructor gave me feedback, and I added a few more models to address it.")]),
         P("4.2 Choosing the final model: time-series cross-validation", "h2"),
         P("In-sample fit (AIC, BIC) can reward models that fit noise, especially with few events. So the "
           "final choice rests on <b>time-series (rolling-origin) cross-validation</b>. Each January from "
@@ -451,12 +443,6 @@ def sec_methods():
           "means better), and calibration. Because months cluster, I get confidence intervals by "
           "resampling 12-month blocks. My rule: keep VIX alone unless a richer model is <i>clearly</i> "
           "better, meaning the whole interval for its improvement is above zero."),
-        P("4.3 Other checks", "h2"),
-        *bullets([
-            "Link functions (logit, probit, complementary log-log), compared by AIC.",
-            "Diagnostics: VIFs, Hosmer-Lemeshow, binned residuals, residual autocorrelation, influential months.",
-            "Robustness: other thresholds, dropping crises, splitting at 2008, raw vs. log VIX, big rallies.",
-        ]),
     ]
 
 
@@ -479,8 +465,13 @@ def sec_results(r):
     ins.append(["M10: VIX + macro + |VIX change|", int(m10["k"]), f"{m10['AIC']:.1f}", f"{m10['BIC']:.1f}",
                 f"{m10['AUC_in_sample']:.2f}"])
     oo = [["Model", "AUC (95% CI)", "Brier skill (95% CI)", "Share of resamples with skill > 0"]]
-    rank = oos.drop(index="M0").sort_values("BSS", ascending=False)
+    rank = oos.drop(index="M0")
+    rank = rank.loc[sorted(rank.index, key=lambda m: int(m[1:]))]  # M1, M2, M4, ..., M10
+    winner = oos.drop(index="M0")["BSS"].idxmax()
+    bold_oo = set()
     for i, (m, row) in enumerate(rank.iterrows(), start=1):
+        if m == winner:
+            bold_oo |= {(i, j) for j in range(4)}
         oo.append([f"{m}: {row['description']}", f"{row['AUC']:.2f} ({ci(row['AUC_lo'], row['AUC_hi'])})",
                    f"{sg(row['BSS'], 3)} ({sg(row['BSS_lo'], 2)} to {sg(row['BSS_hi'], 2)})", pct(row["P(BSS > 0)"], 0)])
     m2c = mor[(mor.model == "M2") & (mor.predictor == "credit")].iloc[0]
@@ -500,7 +491,7 @@ def sec_results(r):
     return [
         ktable(ins, widths=[2.35 * inch, 0.85 * inch, 0.7 * inch, 0.7 * inch, TEXT_W - 4.6 * inch],
                bold_cells=bold_ins,
-               lead=[P("5. Results", "h1"), P("5.1 In-sample: richer models look better", "h2")],
+               lead=[P("5. Results", "h1"), P("5.1 Fit on all the data (in-sample): richer models look better", "h2")],
                caption="Table 3. In-sample fit on all months (best AIC in bold; lower is better). "
                        "Predictors counts variables, so the curved VIX term in M5 counts once."),
         P(f"Fit on the full sample, VIX alone (M1) is a clear improvement over the baseline, and adding "
@@ -512,19 +503,22 @@ def sec_results(r):
           f"{pval(m9.p)}). Putting all seven indicators together (M4) doesn't help: they largely measure the "
           f"same stress, so no single odds ratio is significant."),
         P("5.2 Out of sample: VIX alone wins", "h2"),
-        ktable(oo, widths=[2.4 * inch, 1.35 * inch, 1.6 * inch, TEXT_W - 5.35 * inch],
+        ktable(oo, widths=[2.4 * inch, 1.35 * inch, 1.6 * inch, TEXT_W - 5.35 * inch], bold_cells=bold_oo,
                caption="Table 4. Time-series cross-validation, Jan 2005 to Oct 2026 (262 months, 24 "
-                       "events), sorted by Brier skill. Intervals come from resampling 12-month blocks."),
+                       "events), in model order; the winner is in bold. M3 was covered by M4 and not tested "
+                       "separately. Intervals come from resampling 12-month blocks."),
         P(f"Tested on years they hadn't seen, the ranking flips. <b>VIX alone has the best Brier skill</b> "
           f"({sg(m1o['BSS'], 3)}) and the lowest log loss, and none of the richer models clearly beats it. "
           f"M9, the in-sample winner, is clearly <i>worse</i> than VIX alone: the whole 95% interval for "
           f"the difference is below zero ({sg(m9o['dBSS_vs_M1_lo'], 3)} to {sg(m9o['dBSS_vs_M1_hi'], 3)}). The "
           f"first training window contains only 15 events, so the extra predictors mostly fit noise. "
-          f"Following my selection rule, <b>the final model is M1, VIX only</b>."),
-        figure("fig16_oos_predictions_over_time.png", "Figure 3. Out-of-sample predictions from the final "
-               "model, 2005 onward. Each year is predicted by a model trained only on earlier years. Red dots "
-               "mark months followed by a 5%+ drop."),
-        P(f"Figure 3 shows what the model does in practice. Risk spikes in late 2008, 2011, 2020, and 2022. "
+          f"Therefore, <b>I chose the final model to be M1, VIX only</b>."),
+        figure("fig16_oos_predictions_over_time.png", "Figure 3. Top: the final model's predicted chance of a "
+               "5%+ drop each month from 2005 on, with each year predicted using only earlier data; red dots are "
+               "event months. Bottom: what the market actually did the following month. The risk spikes line up "
+               "with big moves in both directions, a first hint of the finding in Section 7.1."),
+        P(f"Figure 3 shows what the model does in practice. Risk spikes in late 2008, 2011, 2020, and 2022, "
+          f"and the bottom panel shows those are exactly the periods with the largest swings, up and down. "
           f"The 20% of months it rated riskiest had a {pct(cap['event_rate_in_top20pct'], 0)} drop rate, "
           f"versus {pct(cap['event_rate_rest'], 0)} for the rest, and contained "
           f"{pct(cap['share_of_events_in_top20pct'], 0)} of all drops. Calibration is reasonable: in its "
@@ -544,15 +538,16 @@ def sec_results(r):
                caption="Table 5. Predicted chance of a 5%+ drop next month from the final model. The last "
                        "column shows how common each VIX level is: VIX was 20 or below in about two thirds "
                        "of months."),
-        figure("fig20_final_model_probability.png", "Figure 5. The final model's predicted chance of a drop "
-               "(line, with 95% band) against observed drop rates in eight VIX groups (red). Blue triangles "
-               "show observed rally rates, which rise with VIX even faster.", width=TEXT_W * 0.85),
+        figure("fig20_final_model_probability.png", "Figure 5. As VIX rises, so does the model's chance of a big "
+               "drop (the line; the shaded band shows its uncertainty). The dots show what actually happened in "
+               "eight equal-size groups of months: red for big drops, blue for big rallies. Rallies rise with "
+               "VIX even faster than drops.", width=TEXT_W * 0.85),
         P(f"<b>Diagnostics.</b> The final model passes the checks: Hosmer-Lemeshow p = {diag['HL_p']:.2f}, "
           f"no residual autocorrelation at lag 1 (Ljung-Box p = {diag['LjungBox_p_lag1']:.2f}), and its odds "
           f"ratio moves by at most {diag['max_OR_shift_without_top5_pct']:.0f}% when the five most influential "
           f"months are removed. HAC standard errors are slightly smaller than the ordinary ones, so the "
           f"intervals above are conservative. Probit fits marginally better "
-          f"({sg(link.loc['probit', 'dAIC_vs_logit'], 1)} AIC), well under my threshold of 2, so I kept the logit "
+          f"({sg(link.loc['probit', 'dAIC_vs_logit'], 1)} AIC), but differences under 2 AIC points aren't meaningful, so I kept the logit "
           f"for its odds-ratio interpretation. Firth regression changes the M4 odds ratios by at most "
           f"{r['m6firth']['pct_change_vs_mle'].abs().max():.0f}%, so rare-event bias is not a concern."),
     ]
@@ -574,26 +569,61 @@ def sec_followups(r):
     add_m1 = add[(add.base == "M1") & (add.added == "ret_curr")].iloc[0]
     c3f = c3[c3.response == "y3"].set_index("model")
     maxchg = pairs["change_capped"].abs().max()
+    lv = r["fu2levels"].set_index("capping")
+    vrow = [["VIX measure", "Big drops: OR per SD", "AUC", "AIC", "Big rallies: AUC"]]
+    for meas in ["log(VIX), month-end close", "log(VIX), 5-day average", "log(VIX), 5-day max"]:
+        dd_ = fu1[(fu1.measure == meas) & fu1.response.str.startswith("y5")].iloc[0]
+        uu_ = fu1[(fu1.measure == meas) & fu1.response.str.startswith("y_up5")].iloc[0]
+        vrow.append([meas.replace("log(VIX), ", "").capitalize(), f"{dd_['OR_sd']:.2f} ({ci(dd_['lo'], dd_['hi'])})",
+                     f"{dd_['AUC']:.2f}", f"{dd_['AIC']:.1f}", f"{uu_['AUC']:.2f}"])
+    crow = [["Capping level", "Months capped at each end", "VIX odds ratio per doubling (95% CI)", "AIC, full model (M4)",
+             "Largest change in any correlation"]]
+    for tag in ["none", "1st/99th", "5th/95th"]:
+        q = lv.loc[tag]
+        crow.append(["No capping" if tag == "none" else f"{tag} percentile" + (" (used)" if tag == "1st/99th" else ""),
+                     str(int(q["months_capped_per_tail"])), f"{q['M1_OR_doubling']:.1f} ({ci(q['M1_lo'], q['M1_hi'], 1)})",
+                     f"{q['M4_AIC']:.1f}", "" if tag == "none" else f"{q['max_corr_change']:.2f}"])
     md = pairs.loc["mom12 / dd"]
     return [
         P("6. Follow-ups to instructor feedback", "h1"),
         P("After the progress report, I ran five follow-up analyses based on the instructor's comments."),
         P("6.1 VIX over the last five trading days", "h2"),
-        P(f"I replaced the month-end VIX close with the average and the maximum over the last five trading "
-          f"days. Both are about 98% correlated with the close and fit slightly worse (AIC {avg['AIC']:.1f} "
-          f"and {mx['AIC']:.1f} versus {close['AIC']:.1f}), so the month-end close stays."),
+        P("The concern here is fair: a single closing value can be a fluke. If VIX spiked on the last day of "
+          "a month, or calmed down just before the close, one number might misrepresent how fearful the "
+          "market really was. So I built two alternatives from the daily data: the average and the maximum "
+          "VIX close over the last five trading days of each month."),
+        figure("fig21_vix_measures.png", "Figure 6. The three VIX measures through the two biggest crises in the "
+               "sample. The maximum runs higher at the peaks, but all three move together.", width=TEXT_W * 0.92),
+        ktable(vrow, widths=[1.5 * inch, 1.9 * inch, 0.7 * inch, 0.8 * inch, TEXT_W - 4.9 * inch],
+               caption="Table 6. One-predictor models with each VIX measure (lower AIC is better)."),
+        P(f"The three measures are about 98% correlated, and they tell the same story (Table 6). The "
+          f"5-day average and maximum fit slightly worse than the simple close (AIC {avg['AIC']:.1f} and "
+          f"{mx['AIC']:.1f} versus {close['AIC']:.1f}), rank risky months no better, and also flag rallies "
+          f"just as strongly. Smoothing the last week doesn't add information, so the month-end close stays."),
         P("6.2 Outliers and capping", "h2"),
-        P(f"Capping every predictor at its 1st and 99th percentiles barely changes anything: no correlation "
+        P(f"Capping (winsorizing) replaces values beyond a cutoff with the cutoff itself, which limits how "
+          f"far an extreme month can pull the fit without deleting it. I chose the 1st and 99th percentiles "
+          f"for two reasons. It is the conventional choice for this kind of check, and with {len(r['df'])} "
+          f"months it touches only the {int(lv.loc['1st/99th', 'months_capped_per_tail'])} most extreme months "
+          f"at each end. A stricter cap would start clipping the very crisis months this project is about. "
+          f"To make sure the choice doesn't matter, I also tried the 5th and 95th percentiles, which caps "
+          f"{int(lv.loc['5th/95th', 'months_capped_per_tail'])} months at each end (Table 7)."),
+        ktable(crow, widths=[1.6 * inch, 1.15 * inch, 1.75 * inch, 1.05 * inch, TEXT_W - 5.55 * inch],
+               caption="Table 7. Sensitivity to the capping level. The VIX effect stays strong at every level."),
+        P(f"Capping at the 1st and 99th percentiles barely changes anything: no correlation "
           f"moves by more than {maxchg:.2f}, the VIFs are unchanged, and the model fits and odds ratios are "
-          f"similar. So the overlap between predictors is not an outlier artifact. One nuance: rank "
+          f"similar. At the stricter 5th/95th level the VIX odds ratio actually rises, to "
+          f"{lv.loc['5th/95th', 'M1_OR_doubling']:.1f}, so the conclusion holds either way. The overlap between "
+          f"predictors is not an outlier artifact. One nuance: rank "
           f"(Spearman) correlations are weaker for some pairs, such as momentum and drawdown "
           f"({md['spearman']:.2f} versus {md['pearson_raw']:.2f}), which means their overlap is "
           f"concentrated in crisis months."),
         P("6.3 High-VIX months that weren't followed by a drop", "h2"),
-        figure("fig11_vix_vs_next_return.png", "Figure 6. VIX at the end of month t against the next "
-               "month's return. Right of the dashed line are the 10% of months with the highest VIX.",
+        figure("fig11_vix_vs_next_return.png", "Figure 7. VIX at the end of each month against the next "
+               "month's return. Right of the dashed line are the 10% of months with the highest VIX: purple dots "
+               "are the ones that were not followed by a 5%+ drop, and red dots are the ones that were.",
                width=TEXT_W * 0.8),
-        P(f"Of the {n_hv} months in the top 10% of VIX, <b>{outc.get('rally >= 5%', 0)} were followed by a "
+        P(f"Of the {n_hv} months in the top 10% of VIX (Figure 7), <b>{outc.get('rally >= 5%', 0)} were followed by a "
           f"rally of 5% or more, {outc.get('in between', 0)} by something in between, and only "
           f"{outc.get('drop >= 5%', 0)} by a drop</b>. Spring 2009 and April 2020 are typical: panic peaked, "
           f"then the market rebounded sharply. The high-VIX months that did precede a drop had VIX still "
@@ -642,7 +672,7 @@ def sec_robust(r):
     return [
         ktable(rows, widths=[2.2 * inch, 2.0 * inch, 1.2 * inch, TEXT_W - 5.4 * inch],
                lead=P("7. Robustness", "h1"),
-               caption="Table 6. The final model under different checks. Blank cells: not enough events in "
+               caption="Table 8. The final model under different checks. Blank cells: not enough events in "
                        "the test period, or the check is in-sample by design."),
         P(f"The VIX effect is stable. Dropping 2008 to 2009, 2020, or both leaves the odds ratio between "
           f"{rob.loc['Without 2008-2009', 'OR']:.1f} and {rob.loc['Without 2008-2009 and 2020', 'OR']:.1f}, "
@@ -655,15 +685,20 @@ def sec_robust(r):
           f"practical skill comes from that crisis."),
         ktable(drows, widths=[2.5 * inch, 2.3 * inch, TEXT_W - 4.8 * inch],
                lead=P("7.1 Volatility, not direction", "h2"),
-               caption="Table 7. What VIX predicts. The last row uses only the 105 months with a move of "
+               caption="Table 9. What VIX predicts. The last row uses only the 105 months with a move of "
                        "5% or more in either direction."),
-        P(f"This is the clearest result in the project. VIX predicts that a big move is coming very well "
-          f"(out-of-sample AUC {big['oos_AUC']:.2f}, Brier skill {sg(big['oos_BSS'], 2)}), and it predicts big "
-          f"rallies even better than big drops. But among the months that did move 5% or more, VIX can't "
-          f"tell which way ({pval(dirn['p'])}; AUC {dirn['AUC_in_sample']:.2f}, barely better than a coin "
-          f"flip). The credit spread does carry some directional information there (p = 0.02). In short, "
-          f"VIX's link to big drops comes mostly from its link to big moves of any kind."),
-        figure("fig19_robustness_forest.png", "Figure 7. The odds ratio for a doubling of VIX across "
+        P(f"This is the clearest result in the project, and it changes how VIX should be used. When VIX is "
+          f"high, the market is telling us a big move is coming, and it's usually right: VIX picks out the "
+          f"months before a 5%+ move in either direction very well (out-of-sample AUC {big['oos_AUC']:.2f}). "
+          f"But it doesn't say which way. It is actually better at spotting big rallies than big drops, "
+          f"and if you look only at the months that did move 5% or more, VIX is no better than a coin flip "
+          f"at telling a drop from a rally ({pval(dirn['p'])})."),
+        P("Think of VIX as a turbulence warning, not a crash warning. A pilot who hears it should buckle up, "
+          "not assume the plane is going down. For an investor, that means using high VIX to size positions "
+          "and hedges for a bumpy month, not as a signal to sell. The credit spread does carry a little "
+          "information about direction among the big-move months (p = 0.02), but VIX's link to big drops "
+          "comes mostly from its link to big moves of any kind."),
+        figure("fig19_robustness_forest.png", "Figure 8. The odds ratio for a doubling of VIX across "
                "robustness checks (log scale). Every interval stays well above 1.", width=TEXT_W * 0.78),
     ]
 
@@ -713,7 +748,22 @@ def appendix():
                    lead=[P("Appendix: code", "h1"),
                          P(f"All code, data, and outputs are at "
                            f"<link href='{FOLDER_URL}' color='#1a56db'>{FOLDER_URL}</link>. Running the scripts "
-                           f"in order reproduces every number in this report.")])]
+                           f"in order reproduces every number in this report.")]),
+            P("Appendix: Generative AI Use", "h1"),
+            P("I used Claude, Anthropic's AI assistant, as a helper throughout this project. I set the research "
+              "question and direction, reviewed what Claude produced, asked for changes, and checked the results "
+              "before using them. Claude helped in four main areas:"),
+            *bullets([
+                "<b>Obtaining the data:</b> writing and debugging the download scripts for Yahoo Finance and "
+                "FRED, including switching to FRED's official API when its standard download link would not "
+                "respond to GitHub's servers.",
+                "<b>Building the workflow:</b> organizing the analysis into numbered Python scripts and setting up "
+                "the GitHub Actions workflow that reruns the pipeline and keeps the outputs in sync with the code.",
+                "<b>Writing this report:</b> structuring and formatting the results into an analytic report, with "
+                "every number generated from the code rather than typed by hand.",
+                "<b>The final presentation:</b> designing the slides, their charts and animations, and the "
+                "speaker notes from the same results.",
+            ])]
 
 
 def main() -> None:
