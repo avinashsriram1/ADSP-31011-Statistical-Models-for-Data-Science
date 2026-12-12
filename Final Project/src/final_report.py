@@ -227,7 +227,7 @@ def title(r):
           f"calm ones (AUC {m1['AUC']:.2f}) and modestly beats the historical frequency. The most important "
           f"finding is about what VIX measures: it predicts a big move in either direction very well "
           f"(out-of-sample AUC {big['oos_AUC']:.2f}) but cannot tell a drop from a rally "
-          f"({pval(dirn['p'])}). VIX is a volatility signal, not a direction signal."),
+          f"(p = {dirn['p']:.2f}). VIX is a volatility signal, not a direction signal."),
     ]
 
 
@@ -342,7 +342,7 @@ def sec_data(r):
         P("2.4 Data quality and event counts", "h2"),
         P(f"The sample has no missing values, duplicate months, or stale FRED values, so no rows were "
           f"dropped. I hand-checked the timing against known history (for example, the row for Sep 2008 "
-          f"correctly holds October 2008's {pct(r['spot'].iloc[0]['built'])} return, and all four spot "
+          f"correctly holds October 2008's {pct(r['spot'].iloc[0]['built']).replace('-', MINUS)} return, and all four spot "
           f"checks match the raw daily data). Extreme months like Oct 2008 and Mar 2020 are real events, "
           f"so I kept them and checked their influence later."),
         ktable(evr, widths=[1.5 * inch, 1.1 * inch, 1.1 * inch, TEXT_W - 3.7 * inch],
@@ -376,8 +376,8 @@ def sec_eda(r):
         figure("fig01_returns_timeline.png", "Figure 1. Next-month S&amp;P 500 total return for each month t "
                "(red = event months) and VIX at the end of month t. Grey bands are NBER recessions."),
         P(f"<b>{int(ev['events'])} of the {len(df)} months</b> are event months, and they cluster: only "
-          f"{int(blk.loc[lo_b, 'events_y5'])} of {int(blk.loc[lo_b, 'months'])} months in {lo_b}, but "
-          f"{int(blk.loc[hi_b, 'events_y5'])} of {int(blk.loc[hi_b, 'months'])} in {hi_b}, with more "
+          f"{int(blk.loc[lo_b, 'events_y5'])} of {int(blk.loc[lo_b, 'months'])} months in {lo_b.replace('-', ' to ')}, but "
+          f"{int(blk.loc[hi_b, 'events_y5'])} of {int(blk.loc[hi_b, 'months'])} in {hi_b.replace('-', ' to ')}, with more "
           f"clusters around 2008, 2020, and 2022. They also come in runs: {ae} of the {ne} event months were "
           f"immediately followed by another, compared with {an} of {nn} months after a non-event month. "
           f"Because of this dependence I also report HAC (Newey-West) standard errors."),
@@ -398,7 +398,9 @@ def sec_eda(r):
           f"(AUC {u('y5', 'log_vix', 'AUC'):.2f}). The more direction-specific signals are the credit spread, "
           f"momentum, and Fed rate cuts. The yield curve shows nothing on its own at a one-month horizon. "
           f"Several predictors also overlap heavily: log(VIX) and log(realized volatility) correlate at "
-          f"{corr.loc['log_vix', 'log_rv']:.2f}, and momentum and drawdown at {corr.loc['mom12', 'dd']:.2f}."),
+          f"{corr.loc['log_vix', 'log_rv']:.2f}, and momentum and drawdown at {corr.loc['mom12', 'dd']:.2f}. "
+          f"With few events and this much overlap, the models in the next section start small and add "
+          f"indicators one group at a time."),
     ]
 
 
@@ -472,7 +474,7 @@ def sec_results(r):
     for i, (m, row) in enumerate(rank.iterrows(), start=1):
         if m == winner:
             bold_oo |= {(i, j) for j in range(4)}
-        oo.append([f"{m}: {row['description']}", f"{row['AUC']:.2f} ({ci(row['AUC_lo'], row['AUC_hi'])})",
+        oo.append([f"{m}: {row['description'].replace(' x ', f' {TIMES} ')}", f"{row['AUC']:.2f} ({ci(row['AUC_lo'], row['AUC_hi'])})",
                    f"{sg(row['BSS'], 3)} ({sg(row['BSS_lo'], 2)} to {sg(row['BSS_hi'], 2)})", pct(row["P(BSS > 0)"], 0)])
     m2c = mor[(mor.model == "M2") & (mor.predictor == "credit")].iloc[0]
     m2s = mor[(mor.model == "M2") & (mor.predictor == "slope")].iloc[0]
@@ -492,8 +494,9 @@ def sec_results(r):
         ktable(ins, widths=[2.35 * inch, 0.85 * inch, 0.7 * inch, 0.7 * inch, TEXT_W - 4.6 * inch],
                bold_cells=bold_ins,
                lead=[P("5. Results", "h1"), P("5.1 Fit on all the data (in-sample): richer models look better", "h2")],
-               caption="Table 3. In-sample fit on all months (best AIC in bold; lower is better). "
-                       "Predictors counts variables, so the curved VIX term in M5 counts once."),
+               caption="Table 3. In-sample fit on all months (best AIC in bold; lower is better). The curved "
+                       "VIX term in M5 counts as two predictors. M6 (lasso) and M7 (Firth) are not listed because "
+                       "their penalized fits have no comparable AIC; they are compared out of sample in Table 4."),
         P(f"Fit on the full sample, VIX alone (M1) is a clear improvement over the baseline, and adding "
           f"information seems to help. In the macro model (M2), all three predictors are significant: a "
           f"one-standard-deviation wider credit spread roughly doubles the odds of a drop (OR "
@@ -529,7 +532,8 @@ def sec_results(r):
         figure("fig17_oos_roc_calibration.png", "Figure 4. Out-of-sample ROC curves (left) and calibration "
                "of the final model and the runner-up (right).", width=TEXT_W * 0.95),
         P("5.3 The final model in plain numbers", "h2"),
-        P(f"The fitted model is log(p / (1 {MINUS} p)) = {coef.loc['const', 'estimate']:.2f} + "
+        P(f"The fitted model is log(p / (1 {MINUS} p)) = {MINUS if coef.loc['const', 'estimate'] < 0 else ''}"
+          f"{abs(coef.loc['const', 'estimate']):.2f} + "
           f"{coef.loc['log_vix', 'estimate']:.2f} {TIMES} log(VIX). <b>Each doubling of VIX is associated with "
           f"about {main['OR']:.1f} times higher odds of a 5%+ drop next month</b> (95% CI "
           f"{ci(main['lo'], main['hi'], 1)}; HAC interval {ci(main['lo_hac'], main['hi_hac'], 1)}). Table 5 "
@@ -586,7 +590,9 @@ def sec_followups(r):
     md = pairs.loc["mom12 / dd"]
     return [
         P("6. Follow-ups to instructor feedback", "h1"),
-        P("After the progress report, I ran five follow-up analyses based on the instructor's comments."),
+        P("After the progress report, I ran five follow-up analyses based on the instructor's comments. "
+          "One of them, the look at high-VIX months in Section 6.3, is where the interaction model M9 in "
+          "Section 5 came from."),
         P("6.1 VIX over the last five trading days", "h2"),
         P("The concern here is fair: a single closing value can be a fluke. If VIX spiked on the last day of "
           "a month, or calmed down just before the close, one number might misrepresent how fearful the "
@@ -612,25 +618,25 @@ def sec_followups(r):
                caption="Table 7. Sensitivity to the capping level. The VIX effect stays strong at every level."),
         P(f"Capping at the 1st and 99th percentiles barely changes anything: no correlation "
           f"moves by more than {maxchg:.2f}, the VIFs are unchanged, and the model fits and odds ratios are "
-          f"similar. At the stricter 5th/95th level the VIX odds ratio actually rises, to "
-          f"{lv.loc['5th/95th', 'M1_OR_doubling']:.1f}, so the conclusion holds either way. The overlap between "
-          f"predictors is not an outlier artifact. One nuance: rank "
+          f"similar. So the overlap between predictors is not an outlier artifact. At the stricter 5th/95th "
+          f"level the VIX odds ratio actually rises, to {lv.loc['5th/95th', 'M1_OR_doubling']:.1f}, so the "
+          f"main conclusion holds either way. One nuance: rank "
           f"(Spearman) correlations are weaker for some pairs, such as momentum and drawdown "
           f"({md['spearman']:.2f} versus {md['pearson_raw']:.2f}), which means their overlap is "
           f"concentrated in crisis months."),
-        P("6.3 High-VIX months that weren't followed by a drop", "h2"),
-        figure("fig11_vix_vs_next_return.png", "Figure 7. VIX at the end of each month against the next "
-               "month's return. Right of the dashed line are the 10% of months with the highest VIX: purple dots "
-               "are the ones that were not followed by a 5%+ drop, and red dots are the ones that were.",
-               width=TEXT_W * 0.8),
+        KeepTogether([P("6.3 High-VIX months that weren't followed by a drop", "h2"),
+                      figure("fig11_vix_vs_next_return.png", "Figure 7. VIX at the end of each month against the "
+                             "next month's return. Right of the dashed line are the 10% of months with the highest "
+                             "VIX: purple dots are the ones that were not followed by a 5%+ drop, and red dots are "
+                             "the ones that were.", width=TEXT_W * 0.8)]),
         P(f"Of the {n_hv} months in the top 10% of VIX (Figure 7), <b>{outc.get('rally >= 5%', 0)} were followed by a "
           f"rally of 5% or more, {outc.get('in between', 0)} by something in between, and only "
           f"{outc.get('drop >= 5%', 0)} by a drop</b>. Spring 2009 and April 2020 are typical: panic peaked, "
           f"then the market rebounded sharply. The high-VIX months that did precede a drop had VIX still "
           f"rising (median change {sg(comp.loc['followed by a drop', 'dvix'], 1)} points versus "
           f"{sg(comp.loc['not followed by a drop', 'dvix'], 1)}) and a worse current month "
-          f"({pct(comp.loc['followed by a drop', 'ret_curr'])} versus "
-          f"{pct(comp.loc['not followed by a drop', 'ret_curr'])}). Of the interactions I tested, VIX "
+          f"({pct(comp.loc['followed by a drop', 'ret_curr']).replace('-', MINUS)} versus "
+          f"{pct(comp.loc['not followed by a drop', 'ret_curr']).replace('-', MINUS)}). Of the interactions I tested, VIX "
           f"{TIMES} drawdown was the strongest (p = {top_int['p_LR']:.2f}): high VIX is riskier when the "
           f"market is still near its high. It became model M9, which fit best in-sample but did not hold up "
           f"out of sample."),
@@ -656,7 +662,8 @@ def sec_robust(r):
     for name in ["Main model (5% drop, all months)", "Threshold 3%", "Threshold 7%", "Without 2008-2009",
                  "Without 2020", "Without 2008-2009 and 2020", "1990-2007 only", "2008-2026 only"]:
         row = rob.loc[name]
-        rows.append([name, f"{row['OR']:.1f} ({ci(row['lo'], row['hi'], 1)})",
+        rows.append([name.replace("2008-2009", "2008 to 2009").replace("1990-2007", "1990 to 2007")
+                     .replace("2008-2026", "2008 to 2026"), f"{row['OR']:.1f} ({ci(row['lo'], row['hi'], 1)})",
                      "" if pd.isna(row["oos_AUC"]) else f"{row['oos_AUC']:.2f}",
                      "" if pd.isna(row["oos_BSS"]) else f"{sg(row['oos_BSS'], 3)}"])
     raw = rob.loc["Raw VIX instead of log (OR per 10 points)"]
@@ -692,7 +699,7 @@ def sec_robust(r):
           f"months before a 5%+ move in either direction very well (out-of-sample AUC {big['oos_AUC']:.2f}). "
           f"But it doesn't say which way. It is actually better at spotting big rallies than big drops, "
           f"and if you look only at the months that did move 5% or more, VIX is no better than a coin flip "
-          f"at telling a drop from a rally ({pval(dirn['p'])})."),
+          f"at telling a drop from a rally (p = {dirn['p']:.2f})."),
         P("Think of VIX as a turbulence warning, not a crash warning. A pilot who hears it should buckle up, "
           "not assume the plane is going down. For an investor, that means using high VIX to size positions "
           "and hedges for a bumpy month, not as a signal to sell. The credit spread does carry a little "
